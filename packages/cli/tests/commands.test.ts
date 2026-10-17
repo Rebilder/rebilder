@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { runCli } from '../src/cli'
 import { mapWithConcurrency } from '../src/commands/check'
 import { runBadge } from '../src/commands/badge'
-import { detectFramework, runInit } from '../src/commands/init'
+import { detectFramework, FRAMEWORKS, runInit } from '../src/commands/init'
 import { LINKED_PARITY_NOTE } from '../src/markdown-copy'
 import { createFakeRuntime, evidenceOutcome, FIXTURES, loadEvidence } from './support'
 
@@ -250,6 +250,26 @@ describe('init', () => {
     await runCli(['init', '--framework', 'edge'], fake.runtime)
     expect(fake.stdout()).toContain('chosen with --framework')
     expect(fake.stdout()).toContain('createGatewayFetchHandler')
+  })
+
+  it.each(FRAMEWORKS)('the %s scaffold reports to the Console once a key is set', async (framework) => {
+    const scaffold = await runInit(
+      { name: 'init', framework, format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    // Live code, not a comment: a commented-out onEvent is how free installs
+    // used to reach no Console at all.
+    expect(scaffold.contents).toMatch(/^ {2}onEvent: \(event\) => sink\?\.emit\(event\),$/m)
+    expect(scaffold.contents).toContain("import { createHttpEventSink } from '@rebilder/events'")
+    // No key, no sink: the guard is in the generated file.
+    expect(scaffold.contents).toContain("const sink = apiKey ? createHttpEventSink(")
+    expect(scaffold.contents).toContain("env('REBILDER_API_KEY')")
+    // Never a literal key, and the sink lives at module scope above the config.
+    expect(scaffold.contents).not.toMatch(/rblr_[0-9a-f]/i)
+    expect(scaffold.contents.indexOf('const sink =')).toBeLessThan(
+      scaffold.contents.indexOf('export const gatewayConfig'),
+    )
+    expect(scaffold.notes.join(' ')).toContain('Without the key, nothing is sent.')
   })
 
   it('the scaffold is a skeleton with TODOs, not a working config', async () => {

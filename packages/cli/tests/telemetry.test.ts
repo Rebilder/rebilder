@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { runCli } from '../src/cli'
 import { BADGE_ORIGIN } from '../src/commands/badge'
+import { CONSOLE_INSTALL_URL, INGEST_ORIGIN } from '../src/commands/init'
 import { createFakeRuntime, evidenceOutcome, FIXTURES } from './support'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -96,7 +97,11 @@ describe('no socket in this package', () => {
         const url = match[0]
         // `/docs/` links are printed in `init` notes for a person to open.
         // The fetch and socket tests above are what prove none is requested.
+        // The ingest origin is text written into the merchant's config, used by
+        // their server once they set a key. The Console link is printed.
         const allowed =
+          url === INGEST_ORIGIN ||
+          url === CONSOLE_INSTALL_URL ||
           url === BADGE_ORIGIN ||
           url.startsWith(`${BADGE_ORIGIN}/badge/`) ||
           url.startsWith(`${BADGE_ORIGIN}/readable/`) ||

@@ -4,6 +4,10 @@ Notable changes to the `rebilder` command-line tool. Exit codes are a stable con
 
 ## Unreleased
 
+## 0.5.0 (2026-10-17)
+
+- `rebilder init` wires reporting into the generated config. It reports agent visits to your Rebilder Console once you set `REBILDER_API_KEY` and `REBILDER_STORE_ID`, which a free account provides. Without the key, nothing is sent. The CLI itself still makes no network request.
+
 ## 0.4.0 (2026-10-06)
 
 - **Scores against ARS 0.3.** Weights and check ids are unchanged. When a page does not send a Markdown copy but links one on the same site, `check` fetches that one copy. A copy that loads earns 6 of the Markdown check's 9 points. More action words count as a page's main action, such as "shop", "free trial", "get a demo" and "talk to sales". Evidence lines and fixes are written in plain language.

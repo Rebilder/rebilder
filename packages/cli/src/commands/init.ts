@@ -8,6 +8,11 @@
  * framework did they pick" would be exactly the telemetry the README says we do
  * not collect, wearing a helpful hat.
  *
+ * REPORTING IS WIRED IN THE GENERATED FILE, NOT IN THE CLI. The scaffold sends
+ * gateway events to the merchant's own Console from the merchant's server, and
+ * only once they set REBILDER_API_KEY. Leaving `onEvent` commented out meant
+ * free installs never reached a Console; the quickstart docs had the same bug.
+ *
  * THE DETECTION IS PRINTED. Every scaffold says how it decided (`"next found in
  * package.json dependencies"`), because a wrong guess with a visible reason is a
  * thirty-second fix and a wrong guess with no reason is a bug report. `--framework`
@@ -214,13 +219,34 @@ export async function runInit(command: InitCommand, runtime: CliRuntime): Promis
   return { ...SCAFFOLDS[framework], framework, detection }
 }
 
+/**
+ * Where the generated config sends events. It is text in the merchant's file,
+ * used by the merchant's server once they set a key. The CLI never requests it.
+ */
+export const INGEST_ORIGIN = 'https://api.rebilder.com'
+
+/** Where a free account copies its site id and key. Printed for a person to open. */
+export const CONSOLE_INSTALL_URL = 'https://rebilder.com/console/install'
+
 const SHARED_NOTES: readonly string[] = [
   'The resolvers return your source of truth. Every substantive value — price, stock, hours, policy text — comes from these fields; the gateway never invents one.',
-  'The Apache-2.0 SDK serves without a Rebilder account or subscription. Configure reporting separately.',
+  'The Apache-2.0 SDK serves without a Rebilder account or subscription.',
+  `Reporting is wired in. Install \`@rebilder/events\`, create a free account, then set REBILDER_STORE_ID and REBILDER_API_KEY from ${CONSOLE_INSTALL_URL}. Without the key, nothing is sent.`,
   `Run \`rebilder check <url>\` before and after to see what changed. Sending a Markdown copy from the page address is D2.1 (${DEFAULT_RULESET.weights['machine-representation.negotiated-response'] ?? 0} points) and unlocks D2.3 and D2.4.`,
 ]
 
 const CONFIG_BODY = `import type { GatewayConfig } from '@rebilder/gateway'
+import { createHttpEventSink } from '@rebilder/events'
+
+// Reports agent visits to your Rebilder Console. Free accounts include it.
+// Copy both values from ${CONSOLE_INSTALL_URL} into your environment.
+// Without REBILDER_API_KEY, nothing is sent.
+const env = (name: string): string | undefined =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name]
+const apiKey = env('REBILDER_API_KEY')
+
+// Module scope, not per request: the sink batches (20 events, or every 2s).
+const sink = apiKey ? createHttpEventSink({ url: '${INGEST_ORIGIN}', apiKey }) : null
 
 /**
  * Wiring to YOUR source of truth. Each resolver takes a URL and returns the
@@ -230,7 +256,7 @@ const CONFIG_BODY = `import type { GatewayConfig } from '@rebilder/gateway'
  * call except a cache. Anything slower belongs in a build step.
  */
 export const gatewayConfig: GatewayConfig = {
-  storeId: 'TODO-your-store-id',
+  storeId: env('REBILDER_STORE_ID') ?? 'TODO-your-store-id',
   sources: {
     // TODO: return your product fields, or null when the URL is not a PDP.
     product: async (url) => {
@@ -239,8 +265,7 @@ export const gatewayConfig: GatewayConfig = {
     },
     // TODO: policies, catalog, document, collection — add the ones you have.
   },
-  // Optional: emit @rebilder/events RebilderEventV0 into your observation layer.
-  // onEvent: (event) => { void event },
+  onEvent: (event) => sink?.emit(event),
 }
 `
 
