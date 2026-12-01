@@ -221,6 +221,20 @@ describe('verification set — unverified requests', () => {
     expect(seen[0]!.headers.get(AGENT_VERIFIED_REASON_HEADER)).toBe('no-signature')
   })
 
+  it('a POST that sends its own verdict header still reaches the hook with its body', async () => {
+    const { cfg, seen } = capturing()
+    const req = new Request(new URL('/.well-known/ucp/v0/checkout', STORE_ORIGIN), {
+      method: 'POST',
+      headers: { ...PROTOCOL_CLIENT_HEADERS, [AGENT_VERIFIED_HEADER]: 'true' },
+      body: JSON.stringify({ product_url: `${STORE_ORIGIN}${PDP_PATH}` }),
+    })
+    const res = await handleRequest(req, cfg)
+    expect(res).not.toBeNull()
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.headers.get(AGENT_VERIFIED_HEADER)).toBe('false')
+    expect(await seen[0]!.json()).toEqual({ product_url: `${STORE_ORIGIN}${PDP_PATH}` })
+  })
+
   it('a tampered signature (authority mismatch) is stamped false / bad-signature', async () => {
     const { cfg, seen } = capturing()
     await handleRequest(

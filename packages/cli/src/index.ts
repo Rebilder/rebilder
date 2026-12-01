@@ -27,12 +27,29 @@ export {
   type Command,
   type CommandName,
   type DiffCommand,
+  type DocsCheckCommand,
   type Format,
   type Grade,
   type InitCommand,
   type ParseResult,
 } from './args'
 export { exitCodeFor, meetsThreshold, outcomeSummary, statusOf, type UrlReport } from './report'
+export {
+  DOCS_CHECK_SCOPE,
+  analyzeDocsEvidence,
+  analyzeDocsFacts,
+  exitCodeForDocsCheck,
+  factsFromEvidence,
+  runDocsCheck,
+  type DocsCheckFetchSummary,
+  type DocsCheckPayload,
+  type DocsCheckReport,
+  type DocsFetchFacts,
+  type DocsFinding,
+  type DocsFindingCheck,
+  type DocsFindingSeverity,
+  type DocsProbeStatus,
+} from './docs-check'
 export { render, type FormatContext } from './format'
 export { helpText } from './help'
 export {

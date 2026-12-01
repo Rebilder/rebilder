@@ -27,6 +27,7 @@
  */
 
 import { ARS_NOTICE } from '../disclosure'
+import { exitCodeForDocsCheck, type DocsCheckPayload } from '../docs-check'
 import type { Payload } from '../payload'
 import { exitCodeFor, meetsThreshold, outcomeSummary, statusOf, type UrlReport } from '../report'
 import type { Grade } from '../args'
@@ -49,6 +50,12 @@ export function renderJunit(payload: Payload, ctx: FormatContext): string {
       failures += suite.failures
       errors += suite.errors
     }
+  } else if (payload.command === 'docs-check') {
+    const suite = docsCheckSuite(payload.docsCheck, ctx)
+    suites.push(suite.xml)
+    tests += suite.tests
+    failures += suite.failures
+    errors += suite.errors
   } else if (payload.command === 'diff') {
     const suite = checkSuite(payload.diff.report, null, ctx)
     suites.push(suite.xml)
@@ -79,6 +86,82 @@ interface Suite {
   tests: number
   failures: number
   errors: number
+}
+
+function docsCheckSuite(payload: DocsCheckPayload, ctx: FormatContext): Suite {
+  const cases: string[] = []
+  let tests = 0
+  let failures = 0
+  let errors = 0
+  const exitCode = exitCodeForDocsCheck(payload)
+
+  const properties = [
+    `      <property name="url" value="${escapeXml(payload.url)}"/>`,
+    `      <property name="generatedAt" value="${escapeXml(ctx.generatedAt)}"/>`,
+    `      <property name="tool" value="rebilder ${escapeXml(ctx.cliVersion)}"/>`,
+    `      <property name="exitCode" value="${exitCode}"/>`,
+  ]
+
+  if (payload.kind === 'rejected' || payload.probeStatus !== 'ok') {
+    tests = 1
+    errors = 1
+    const type = payload.kind === 'rejected' ? payload.rejection : payload.probeStatus
+    const message =
+      payload.kind === 'rejected'
+        ? payload.detail
+        : (payload.probeDetail ?? 'Page could not be probed')
+    cases.push(
+      [
+        `    <testcase classname="${escapeXml(payload.url)}" name="probe">`,
+        `      <error type="${escapeXml(type)}" message="${escapeXml(message)}"/>`,
+        '    </testcase>',
+      ].join('\n'),
+    )
+  } else {
+    const { report } = payload
+    properties.push(
+      `      <property name="verdict" value="${escapeXml(report.verdict)}"/>`,
+      `      <property name="analyzedSource" value="${escapeXml(report.analyzedSource)}"/>`,
+    )
+    for (const finding of report.findings) {
+      tests += 1
+      const name = `${finding.check}.${finding.id}`
+      if (finding.severity === 'blocking') {
+        failures += 1
+        const body = [finding.detail, finding.fix ? `Fix: ${finding.fix}` : '']
+          .filter((part) => part !== '')
+          .join('\n')
+        cases.push(
+          [
+            `    <testcase classname="${escapeXml(payload.url)}" name="${escapeXml(name)}">`,
+            `      <failure type="blocking" message="${escapeXml(finding.title)}">${escapeXml(body)}</failure>`,
+            '    </testcase>',
+          ].join('\n'),
+        )
+      } else if (finding.severity === 'should-fix') {
+        cases.push(
+          [
+            `    <testcase classname="${escapeXml(payload.url)}" name="${escapeXml(name)}">`,
+            `      <skipped type="should-fix" message="${escapeXml(finding.title)}"/>`,
+            '    </testcase>',
+          ].join('\n'),
+        )
+      } else {
+        cases.push(`    <testcase classname="${escapeXml(payload.url)}" name="${escapeXml(name)}"/>`)
+      }
+    }
+  }
+
+  const xml = [
+    `  <testsuite name="${escapeXml(payload.url)}" tests="${tests}" failures="${failures}" errors="${errors}">`,
+    '    <properties>',
+    ...properties,
+    '    </properties>',
+    ...cases,
+    '  </testsuite>',
+  ].join('\n')
+
+  return { xml, tests, failures, errors }
 }
 
 function checkSuite(report: UrlReport, failOn: Grade | null, ctx: FormatContext): Suite {

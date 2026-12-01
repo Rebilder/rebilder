@@ -29,15 +29,86 @@ export type AgentPlatform =
   | 'microsoft-preview'
   /** Apple's search crawler (`Applebot`). A crawler: always served canonical HTML. */
   | 'applebot'
-  /** Meta's AI crawler and user-initiated fetcher (`meta-externalagent`, `meta-externalfetcher`). */
+  /** Meta's AI crawler, user-initiated fetcher and Meta AI search indexer (`meta-externalagent`, `meta-externalfetcher`, `meta-webindexer`). */
   | 'meta'
-  /** Amazon's crawler (`Amazonbot`). */
+  /** Meta's link-preview fetcher (`facebookexternalhit`). A crawler: always served canonical HTML. */
+  | 'meta-preview'
+  /** Meta's advertising crawler (`meta-externalads`). A crawler: always served canonical HTML. */
+  | 'meta-ads'
+  /** ByteDance's AI crawler (`Bytespider`). */
+  | 'bytedance'
+  /** Amazon's crawler and browser-use agent (`Amazonbot`, `NovaAct`). */
   | 'amazon'
   /** DuckDuckGo's DuckAssist fetcher (`DuckAssistBot`). */
   | 'duckduckgo'
   /** Mistral's user-initiated fetcher (`MistralAI-User`). */
   | 'mistral'
+  /** Google Cloud Vertex AI grounding crawler (`Google-CloudVertexBot`). */
+  | 'google-vertex'
+  /** Google's general non-search crawler (`GoogleOther`). */
+  | 'google-other'
+  /** You.com's AI search crawler (`YouBot`). */
+  | 'you'
+  /** xAI's Grok fetcher (`Grok`). */
+  | 'grok'
+  /** DeepSeek's AI crawler (`DeepSeek`). */
+  | 'deepseek'
+  /** Common Crawl's web archival / training corpus crawler (`CCBot`). */
+  | 'commoncrawl'
+  /** Allen Institute for AI's research/training crawler (`AI2Bot`). */
+  | 'allenai'
+  /** Diffbot's structured web crawler (`Diffbot`). */
+  | 'diffbot'
+  /** Cohere's AI crawler (`cohere-ai`). */
+  | 'cohere'
+  /** Cursor coding agent (`Cursor`). */
+  | 'cursor'
+  /** OpenAI Codex coding agent (`Codex`). */
+  | 'codex'
+  /** Cognition's Devin coding agent (`Devin`). */
+  | 'devin'
+  /** Windsurf coding agent (`Windsurf`). */
+  | 'windsurf'
   | 'unknown'
+
+/** Operational purpose of a recognised bot or agent. */
+export type BotPurpose =
+  | 'training'
+  | 'search'
+  | 'user'
+  | 'coding-agent'
+  | 'crawler'
+  | 'unknown'
+
+/** High-level bot category for reporting and scanner catalogs. */
+export type BotCategory =
+  | 'search-crawler'
+  | 'preview-crawler'
+  | 'ads-crawler'
+  | 'ai-crawler'
+  | 'ai-search'
+  | 'ai-assistant'
+  | 'ai-agent'
+  | 'coding-agent'
+  | 'crawler'
+
+/** Canonical metadata entry in `KNOWN_BOT_CATALOG`. */
+export interface KnownBotCatalogEntry {
+  /** Canonical bot / robots.txt token (e.g. `'GPTBot'`, `'OAI-SearchBot'`, `'Claude-User'`). */
+  readonly token: string
+  /** Lowercased User-Agent substring pattern matched by `detect()`. */
+  readonly pattern: string
+  /** Coarse requester kind returned by `detect()` (`'crawler'` or `'agent'`). */
+  readonly kind: 'crawler' | 'agent'
+  /** Platform identifier returned by `detect()`. */
+  readonly platform: AgentPlatform
+  /** Operational purpose of the bot. */
+  readonly purpose: BotPurpose
+  /** Operator / vendor display name. */
+  readonly vendor: string
+  /** High-level category for grouping in scanners and reports. */
+  readonly category: BotCategory
+}
 
 export interface DetectInput {
   /**
@@ -54,6 +125,17 @@ export interface DetectInput {
 export interface DetectionResult {
   kind: RequesterKind
   platform: AgentPlatform | null
+  /**
+   * Canonical bot token when matched from User-Agent (e.g. `'GPTBot'`,
+   * `'OAI-SearchBot'`, `'ChatGPT-User'`, `'Claude-Code'`). Omitted when no
+   * known bot UA matched.
+   */
+  botToken?: string
+  /**
+   * Operational purpose of the matched bot or agent. Omitted for human
+   * requests.
+   */
+  botPurpose?: BotPurpose
   /**
    * True only when a Web Bot Auth signature chain was cryptographically
    * verified. detect() itself NEVER verifies (it is synchronous, parse-only)

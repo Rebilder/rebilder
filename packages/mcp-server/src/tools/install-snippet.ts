@@ -26,6 +26,7 @@ import {
   defineTool,
   invalidParams,
   isInvalidParams,
+  optionalBoolean,
   optionalEnum,
   rejectUnknownKeys,
   requireString,
@@ -33,8 +34,25 @@ import {
 } from './types'
 
 export const GATEWAY_PACKAGE = '@rebilder/gateway'
-const ALLOWED_KEYS = ['framework', 'store_id', 'package_manager'] as const
-const FRAMEWORKS = ['next', 'node', 'edge', 'shopify'] as const
+export const EVENTS_PACKAGE = '@rebilder/events'
+const ALLOWED_KEYS = ['framework', 'store_id', 'package_manager', 'include_events'] as const
+export const FRAMEWORKS = [
+  'next',
+  'node',
+  'edge',
+  'shopify',
+  'fetch',
+  'sveltekit',
+  'nuxt',
+  'astro',
+  'react-router',
+  'remix',
+  'hono',
+  'bun',
+  'deno',
+  'netlify',
+  'vercel',
+] as const
 const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const
 const DEFAULT_STORE_ID = 'store_replace_me'
 const STORE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
@@ -46,6 +64,7 @@ interface InstallArgs {
   readonly framework: Framework
   readonly packageManager: PackageManager
   readonly storeId: string
+  readonly includeEvents: boolean
 }
 
 interface SnippetFile {
@@ -61,10 +80,61 @@ const INSTALL_VERB: Record<PackageManager, string> = {
   bun: 'bun add',
 }
 
-/** Wiring to the merchant's source of truth. Identical for every framework. */
-function configFile(storeId: string): SnippetFile {
+const CONFIG_PATHS: Record<Framework, string> = {
+  next: 'lib/gateway-config.ts',
+  node: 'lib/gateway-config.ts',
+  edge: 'lib/gateway-config.ts',
+  shopify: 'lib/gateway-config.ts',
+  'fetch': 'lib/gateway-config.ts',
+  sveltekit: 'src/lib/gateway-config.ts',
+  nuxt: 'server/utils/gateway-config.ts',
+  astro: 'src/gateway-config.ts',
+  'react-router': 'app/gateway-config.server.ts',
+  remix: 'app/gateway-config.server.ts',
+  hono: 'src/gateway-config.ts',
+  bun: 'lib/gateway-config.ts',
+  deno: 'lib/gateway-config.ts',
+  netlify: 'lib/gateway-config.ts',
+  vercel: 'lib/gateway-config.ts',
+}
+
+/** Wiring to the merchant's source of truth. Identical structure for every framework. */
+function configFile(framework: Framework, storeId: string, includeEvents: boolean): SnippetFile {
+  const path = CONFIG_PATHS[framework]
+  if (includeEvents) {
+    return {
+      path,
+      language: 'typescript',
+      contents: `import type { GatewayConfig } from '${GATEWAY_PACKAGE}'
+import { createHttpEventSink } from '${EVENTS_PACKAGE}'
+import { getProduct, getPolicies, getDocument } from './your-catalog' // your code
+
+// Optional Console reporting: set REBILDER_API_KEY from https://rebilder.com/console/install.
+// Without REBILDER_API_KEY, nothing is sent.
+const env = (name: string): string | undefined =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name]
+const apiKey = env('REBILDER_API_KEY')
+const sink = apiKey ? createHttpEventSink({ url: 'https://api.rebilder.com', apiKey }) : null
+
+// Every value an agent sees is INJECTED from your source of truth. Nothing here
+// generates a price, a stock level, or a policy sentence — that is the whole
+// contract, and it is why the markdown an agent gets and the HTML a human gets
+// can never disagree about substance.
+export const gatewayConfig: GatewayConfig = {
+  storeId: '${storeId}',
+  sources: {
+    product: (url) => getProduct(url.pathname), // null when the URL is not a PDP
+    policies: (url) => getPolicies(url.pathname),
+    document: (url) => getDocument(url.pathname), // any non-commerce page
+  },
+  onEvent: (event) => sink?.emit(event),
+}
+`,
+    }
+  }
+
   return {
-    path: 'lib/gateway-config.ts',
+    path,
     language: 'typescript',
     contents: `import type { GatewayConfig } from '${GATEWAY_PACKAGE}'
 import { getProduct, getPolicies, getDocument } from './your-catalog' // your code
@@ -80,6 +150,8 @@ export const gatewayConfig: GatewayConfig = {
     policies: (url) => getPolicies(url.pathname),
     document: (url) => getDocument(url.pathname), // any non-commerce page
   },
+  // Optional: install @rebilder/events (or pass include_events: true) and wire:
+  // onEvent: (event) => sink.emit(event),
 }
 `,
   }
@@ -95,13 +167,9 @@ import { NextResponse } from 'next/server'
 import { createGatewayProxy } from '${GATEWAY_PACKAGE}/next'
 import { gatewayConfig } from './lib/gateway-config'
 
-const gateway = createGatewayProxy(gatewayConfig)
-
-export default async function proxy(req: Request) {
-  // Returns a Response for agent traffic, null for everything else. Humans and
-  // crawlers fall through to your normal pipeline untouched.
-  return (await gateway(req)) ?? NextResponse.next()
-}
+// Passing the fallthrough adds Vary: Accept to your HTML responses too, so
+// shared caches keep HTML and markdown separate.
+export default createGatewayProxy(gatewayConfig, () => NextResponse.next())
 `,
   },
   node: {
@@ -147,23 +215,181 @@ import { gatewayConfig } from '../../lib/gateway-config'
 // and rejects anything older than 90 seconds before it looks at a source, so an
 // unsigned or replayed request never reaches your catalog.
 export const GET = createShopifyAppProxyHandler(gatewayConfig, {
-  sharedSecret: process.env.SHOPIFY_API_SECRET ?? '',
+  sharedSecret: process.env.SHOPIFY_APP_SECRET ?? '',
 })
+`,
+  },
+  'fetch': {
+    path: 'middleware.ts',
+    language: 'typescript',
+    contents: `import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from './lib/gateway-config'
+
+// Framework-neutral middleware for any host that receives a Request and next().
+const gateway = createFetchMiddleware(gatewayConfig)
+
+export function handle(request: Request, next: () => Promise<Response> | Response) {
+  return gateway(request, () => next())
+}
+`,
+  },
+  sveltekit: {
+    path: 'src/hooks.server.ts',
+    language: 'typescript',
+    contents: `import type { Handle } from '@sveltejs/kit'
+import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from '$lib/gateway-config'
+
+const gateway = createFetchMiddleware(gatewayConfig)
+
+export const handle: Handle = ({ event, resolve }) => gateway(event.request, () => resolve(event))
+`,
+  },
+  nuxt: {
+    path: 'server/middleware/rebilder.ts',
+    language: 'typescript',
+    contents: `// Nuxt and Nitro; h3 helpers are auto-imported.
+import { handleRequest, negotiationHeaders } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from '../utils/gateway-config'
+
+export default defineEventHandler(async (event) => {
+  if (event.method !== 'GET' && event.method !== 'HEAD') return
+  const served = await handleRequest(toWebRequest(event), gatewayConfig)
+  if (served) return served
+  for (const [name, value] of negotiationHeaders(gatewayConfig, getRequestURL(event))) {
+    appendResponseHeader(event, name, value)
+  }
+})
+`,
+  },
+  astro: {
+    path: 'src/middleware.ts',
+    language: 'typescript',
+    contents: `import { defineMiddleware } from 'astro:middleware'
+import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from './gateway-config'
+
+const gateway = createFetchMiddleware(gatewayConfig)
+
+export const onRequest = defineMiddleware((context, next) => gateway(context.request, () => next()))
+`,
+  },
+  'react-router': {
+    path: 'app/root.tsx',
+    language: 'typescript',
+    contents: `// React Router 8, or 7.9+ with future.v8_middleware enabled in react-router.config.ts.
+import type { Route } from './+types/root'
+import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from './gateway-config.server'
+
+const gateway = createFetchMiddleware(gatewayConfig)
+
+export const middleware: Route.MiddlewareFunction[] = [({ request }, next) => gateway(request, next)]
+`,
+  },
+  remix: {
+    path: 'server.ts',
+    language: 'typescript',
+    contents: `// Remix v2 with a custom Express server.
+import express from 'express'
+import { createRequestHandler } from '@remix-run/express'
+import { createGatewayMiddleware } from '${GATEWAY_PACKAGE}/node'
+import { gatewayConfig } from './app/gateway-config.server'
+
+const app = express()
+app.use(createGatewayMiddleware(gatewayConfig)) // before Remix
+app.all('*', createRequestHandler({ build: await import('./build/server/index.js') }))
+`,
+  },
+  hono: {
+    path: 'src/index.ts',
+    language: 'typescript',
+    contents: `import { Hono } from 'hono'
+import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from './gateway-config'
+
+const gateway = createFetchMiddleware(gatewayConfig)
+const app = new Hono()
+
+app.use(async (c, next) => {
+  let passed = false
+  const res = await gateway(c.req.raw, async () => {
+    passed = true
+    await next()
+    return c.res
+  })
+  if (!passed) return res // markdown, answered before any route ran
+  c.res = undefined // clear first, so Hono does not copy the old headers over ours
+  c.res = res
+})
+`,
+  },
+  bun: {
+    path: 'server.ts',
+    language: 'typescript',
+    contents: `import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from './lib/gateway-config'
+import { app } from './app' // your existing (request) => Response handler
+
+const gateway = createFetchMiddleware(gatewayConfig)
+
+Bun.serve({ fetch: (request) => gateway(request, () => app(request)) })
+`,
+  },
+  deno: {
+    path: 'main.ts',
+    language: 'typescript',
+    contents: `import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from './lib/gateway-config.ts'
+import { app } from './app.ts' // your existing (request) => Response handler
+
+const gateway = createFetchMiddleware(gatewayConfig)
+
+Deno.serve((request) => gateway(request, () => app(request)))
+`,
+  },
+  netlify: {
+    path: 'netlify/edge-functions/rebilder.ts',
+    language: 'typescript',
+    contents: `import type { Config, Context } from '@netlify/edge-functions'
+import { createFetchMiddleware } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from '../../lib/gateway-config.ts'
+
+const gateway = createFetchMiddleware(gatewayConfig)
+
+export default (request: Request, context: Context) => gateway(request, () => context.next())
+
+export const config: Config = { path: '/*', excludedPath: ['/*.css', '/*.js'] }
+`,
+  },
+  vercel: {
+    path: 'middleware.ts',
+    language: 'typescript',
+    contents: `// Vercel Routing Middleware (outside Next.js). In Next.js, use framework: "next".
+import { next } from '@vercel/functions'
+import { handleRequest, negotiationHeaders } from '${GATEWAY_PACKAGE}/fetch'
+import { gatewayConfig } from './lib/gateway-config'
+
+export default async function middleware(request: Request) {
+  const served = await handleRequest(request, gatewayConfig)
+  return (
+    served ??
+    next({ headers: Object.fromEntries(negotiationHeaders(gatewayConfig, new URL(request.url))) })
+  )
+}
 `,
   },
 }
 
+const STANDARD_VERIFY: string[] = [
+  'curl -sSI -H "Accept: text/markdown" https://YOUR-DOMAIN/your-product-url | grep -i x-rebilder-path',
+  'Expect: `x-rebilder-path: markdown` and `vary: accept`.',
+  'Then run compare_agent_view on the same URL — the agent side should be markdown and much smaller.',
+]
+
 const VERIFY: Record<Framework, string[]> = {
-  next: [
-    'curl -sSI -H "Accept: text/markdown" https://YOUR-DOMAIN/your-product-url | grep -i x-rebilder-path',
-    'Expect: `x-rebilder-path: markdown` and `vary: accept`.',
-    'Then run compare_agent_view on the same URL — the agent side should be markdown and much smaller.',
-  ],
-  node: [
-    'curl -sSI -H "Accept: text/markdown" https://YOUR-DOMAIN/your-product-url | grep -i x-rebilder-path',
-    'Expect: `x-rebilder-path: markdown` and `vary: accept`.',
-    'Then run compare_agent_view on the same URL.',
-  ],
+  next: STANDARD_VERIFY,
+  node: STANDARD_VERIFY,
   edge: [
     'Deploy the worker to the route, then: curl -sSI -H "Accept: text/markdown" https://YOUR-DOMAIN/your-product-url',
     'Expect: `x-rebilder-path: markdown`. A browser request to the same URL must still return your HTML.',
@@ -174,12 +400,23 @@ const VERIFY: Record<Framework, string[]> = {
     'Expect markdown. An unsigned request straight to your app URL must return 401.',
     'Then run compare_agent_view on the storefront URL.',
   ],
+  'fetch': STANDARD_VERIFY,
+  sveltekit: STANDARD_VERIFY,
+  nuxt: STANDARD_VERIFY,
+  astro: STANDARD_VERIFY,
+  'react-router': STANDARD_VERIFY,
+  remix: STANDARD_VERIFY,
+  hono: STANDARD_VERIFY,
+  bun: STANDARD_VERIFY,
+  deno: STANDARD_VERIFY,
+  netlify: STANDARD_VERIFY,
+  vercel: STANDARD_VERIFY,
 }
 
 const NOTES: string[] = [
   'Humans and search crawlers are untouched: Googlebot always receives your canonical HTML, even if it sends Accept: text/markdown.',
   'Markdown responses carry `Vary: Accept` — the same URL serves two representations and caches must key on the header.',
-  'The Apache-2.0 SDK serves without a Rebilder account or subscription. Configure reporting separately.',
+  'The Apache-2.0 SDK serves without a Rebilder account or subscription. Configure reporting separately via `onEvent` (pass `include_events: true` to scaffold `@rebilder/events`).',
   'Zero external runtime dependencies. The adapters import nothing from next, express, fastify or the Cloudflare runtime.',
   'This snippet was generated locally by the MCP server from a template. No network call was made to produce it, and nothing about your project left this machine.',
 ]
@@ -188,7 +425,7 @@ export const installSnippetTool: Tool = defineTool<InstallArgs>({
   name: 'install_snippet',
   title: 'Generate a Rebilder gateway install snippet',
   description: [
-    'Generate ready-to-paste code that puts the Rebilder gateway in front of a site, for Next.js, Express/Fastify, a Cloudflare Worker or a Shopify App Proxy.',
+    'Generate ready-to-paste code that puts the Rebilder gateway in front of a site, for Next.js, Express/Fastify, Cloudflare Workers, Shopify App Proxy, SvelteKit, Nuxt, Astro, React Router, Remix, Hono, Bun, Deno, Netlify, Vercel, or any Web Fetch middleware.',
     "The gateway serves AI agents a clean markdown transformation of the same page a browser gets, rendered from the site's own source of truth, and leaves humans and search crawlers untouched.",
     'Generated entirely offline from templates in this server — no network call, and nothing about the project is sent anywhere.',
   ].join(' '),
@@ -212,6 +449,8 @@ export const installSnippetTool: Tool = defineTool<InstallArgs>({
     const framework = rawFramework as Framework
     const packageManager = optionalEnum(args, 'package_manager', PACKAGE_MANAGERS, 'npm')
     if (isInvalidParams(packageManager)) return packageManager
+    const includeEvents = optionalBoolean(args, 'include_events', false)
+    if (isInvalidParams(includeEvents)) return includeEvents
 
     let storeId = DEFAULT_STORE_ID
     if (args['store_id'] !== undefined && args['store_id'] !== null) {
@@ -219,7 +458,7 @@ export const installSnippetTool: Tool = defineTool<InstallArgs>({
       if (isInvalidParams(raw)) return raw
       storeId = raw
     }
-    return { framework, packageManager, storeId }
+    return { framework, packageManager, storeId, includeEvents }
   },
   run(args): Promise<ToolReturn> {
     if (!STORE_ID_PATTERN.test(args.storeId)) {
@@ -231,8 +470,12 @@ export const installSnippetTool: Tool = defineTool<InstallArgs>({
       )
     }
 
-    const installCommand = `${INSTALL_VERB[args.packageManager]} ${GATEWAY_PACKAGE}`
-    const files: SnippetFile[] = [configFile(args.storeId), ENTRY_FILES[args.framework]]
+    const packages = args.includeEvents ? `${GATEWAY_PACKAGE} ${EVENTS_PACKAGE}` : GATEWAY_PACKAGE
+    const installCommand = `${INSTALL_VERB[args.packageManager]} ${packages}`
+    const files: SnippetFile[] = [
+      configFile(args.framework, args.storeId, args.includeEvents),
+      ENTRY_FILES[args.framework],
+    ]
     const verify = VERIFY[args.framework]
 
     const summary = [

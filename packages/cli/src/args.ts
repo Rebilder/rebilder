@@ -26,7 +26,7 @@ export type Format = (typeof FORMATS)[number]
 export const GRADES = ['A', 'B', 'C', 'D', 'F'] as const
 export type Grade = (typeof GRADES)[number]
 
-export const COMMANDS = ['check', 'diff', 'init', 'badge'] as const
+export const COMMANDS = ['check', 'docs-check', 'diff', 'init', 'badge'] as const
 export type CommandName = (typeof COMMANDS)[number]
 
 export interface CheckCommand {
@@ -58,6 +58,17 @@ export interface InitCommand {
   format: Format
 }
 
+export interface DocsCheckCommand {
+  name: 'docs-check'
+  url: string
+  format: Format
+  /** Default false. When true, blocking docs findings exit 1. */
+  failOnBlocking: boolean
+  out: string | null
+  allowPrivate: boolean
+  allowHttp: boolean
+}
+
 export interface BadgeCommand {
   name: 'badge'
   domain: string
@@ -65,7 +76,7 @@ export interface BadgeCommand {
   out: string | null
 }
 
-export type Command = CheckCommand | DiffCommand | InitCommand | BadgeCommand
+export type Command = CheckCommand | DocsCheckCommand | DiffCommand | InitCommand | BadgeCommand
 
 export type ParseResult =
   | { kind: 'command'; command: Command }
@@ -76,7 +87,9 @@ export type ParseResult =
 
 const OPTIONS = {
   format: { type: 'string' },
+  json: { type: 'boolean' },
   'fail-on': { type: 'string' },
+  'fail-on-blocking': { type: 'boolean' },
   out: { type: 'string' },
   'allow-private': { type: 'boolean' },
   'allow-http': { type: 'boolean' },
@@ -216,6 +229,17 @@ export function parseCommandLine(argv: readonly string[]): ParseResult {
   // It is still expressible on its own for a public host that only serves http.
   const allowHttp = values['allow-http'] === true || allowPrivate
 
+  if (values['fail-on-blocking'] === true && name !== 'docs-check') {
+    throw new UsageError(
+      `--fail-on-blocking is only supported by \`docs-check\`. Use \`rebilder check --fail-on <grade>\` for ARS grading.`,
+    )
+  }
+
+  if (values.json === true && values.format !== undefined && values.format !== 'json') {
+    throw new UsageError(`--json cannot be combined with --format ${values.format}.`)
+  }
+  const resolvedFormat = values.json === true ? 'json' : asFormat(values.format, 'pretty')
+
   switch (name) {
     case 'check': {
       if (rest.length === 0) {
@@ -226,12 +250,41 @@ export function parseCommandLine(argv: readonly string[]): ParseResult {
         command: {
           name: 'check',
           urls: rest,
-          format: asFormat(values.format, 'pretty'),
+          format: resolvedFormat,
           failOn: asGrade(values['fail-on']),
           out,
           allowPrivate,
           allowHttp,
           concurrency: asConcurrency(values.concurrency),
+        },
+      }
+    }
+    case 'docs-check': {
+      if (rest.length === 0) {
+        throw new UsageError('docs-check needs a URL. Usage: rebilder docs-check <url>')
+      }
+      if (rest.length > 1) {
+        throw new UsageError('docs-check takes exactly one URL.')
+      }
+      if (values['fail-on'] !== undefined) {
+        throw new UsageError(
+          '--fail-on is not supported by `docs-check`. Use `--fail-on-blocking` to fail when blocking docs findings are present.',
+        )
+      }
+      const url = rest[0]
+      if (url === undefined) {
+        throw new UsageError('docs-check needs a URL. Usage: rebilder docs-check <url>')
+      }
+      return {
+        kind: 'command',
+        command: {
+          name: 'docs-check',
+          url,
+          format: resolvedFormat,
+          failOnBlocking: values['fail-on-blocking'] === true,
+          out,
+          allowPrivate,
+          allowHttp,
         },
       }
     }

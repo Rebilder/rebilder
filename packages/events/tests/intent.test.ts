@@ -59,6 +59,7 @@ describe('classifyReferrerPlatform', () => {
     expect(classifyReferrerPlatform('https://claude.ai/chat/123')).toBe('claude')
     expect(classifyReferrerPlatform('https://gemini.google.com/app')).toBe('gemini')
     expect(classifyReferrerPlatform('https://copilot.microsoft.com/')).toBe('copilot')
+    expect(classifyReferrerPlatform('https://copilot.com/')).toBe('copilot')
   })
 
   it('classifies bare hostnames', () => {

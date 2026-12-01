@@ -1,5 +1,5 @@
 /**
- * schema.ts — the declared input and output schemas for the five tools.
+ * schema.ts — the declared input and output schemas for the eight tools.
  *
  * `outputSchema` is not decoration. A client that knows the shape of a result
  * can render it, diff it, and validate it; a model that gets `structuredContent`
@@ -277,6 +277,13 @@ export const SCAN_URL_INPUT: JsonSchema = {
   additionalProperties: false,
 }
 
+export const CHECK_DOCS_INPUT: JsonSchema = {
+  type: 'object',
+  properties: { url: URL_PROPERTY, vantage: VANTAGE_PROPERTY },
+  required: ['url'],
+  additionalProperties: false,
+}
+
 export const COMPARE_AGENT_VIEW_INPUT: JsonSchema = {
   type: 'object',
   properties: {
@@ -326,9 +333,25 @@ export const INSTALL_SNIPPET_INPUT: JsonSchema = {
   properties: {
     framework: {
       type: 'string',
-      enum: ['next', 'node', 'edge', 'shopify'],
+      enum: [
+        'next',
+        'node',
+        'edge',
+        'shopify',
+        'fetch',
+        'sveltekit',
+        'nuxt',
+        'astro',
+        'react-router',
+        'remix',
+        'hono',
+        'bun',
+        'deno',
+        'netlify',
+        'vercel',
+      ],
       description:
-        'next = Next.js proxy/middleware; node = Express/Fastify; edge = Cloudflare Worker or any WinterCG runtime; shopify = Shopify App Proxy.',
+        'next = Next.js proxy/middleware; node = Express/Fastify; edge = Cloudflare Worker; shopify = Shopify App Proxy; fetch = framework-neutral Web Fetch middleware; plus sveltekit, nuxt, astro, react-router, remix, hono, bun, deno, netlify, and vercel.',
     },
     store_id: {
       type: 'string',
@@ -340,8 +363,55 @@ export const INSTALL_SNIPPET_INPUT: JsonSchema = {
       enum: ['npm', 'pnpm', 'yarn', 'bun'],
       default: 'npm',
     },
+    include_events: {
+      type: 'boolean',
+      default: false,
+      description:
+        'When true, installs @rebilder/events alongside @rebilder/gateway and wires onEvent to createHttpEventSink (sends nothing until REBILDER_API_KEY is set).',
+    },
   },
   required: ['framework'],
+  additionalProperties: false,
+}
+
+export const LIST_SITE_FIXES_INPUT: JsonSchema = {
+  type: 'object',
+  properties: {
+    limit: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 50,
+      default: 20,
+      description: 'Maximum number of ranked fixes to return (1–50, default 20).',
+    },
+    band: {
+      type: 'string',
+      enum: ['blocked', 'unanswered', 'unfound', 'readability', 'unmeasured'],
+      description: 'Optional fix priority band filter.',
+    },
+    platform: {
+      type: 'string',
+      description:
+        'Optional implementation platform hint (for example: next, shopify, wordpress, edge-worker, generic).',
+    },
+  },
+  additionalProperties: false,
+}
+
+export const VERIFY_FIX_INPUT: JsonSchema = {
+  type: 'object',
+  properties: {
+    fixId: {
+      type: 'string',
+      description: 'Fix identifier returned by list_site_fixes (1–128 non-whitespace characters).',
+    },
+    url: {
+      type: 'string',
+      description:
+        'Optional absolute https URL on the store domain to re-verify live. Must belong to the store associated with REBILDER_API_KEY.',
+    },
+  },
+  required: ['fixId'],
   additionalProperties: false,
 }
 
@@ -445,4 +515,158 @@ export const INSTALL_SNIPPET_OUTPUT: JsonSchema = {
     'notes',
     'generatedOffline',
   ],
+}
+
+const DOCS_FINDING_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    check: { type: 'string', enum: ['fetch', 'install', 'code', 'auth', 'freshness'] },
+    severity: { type: 'string', enum: ['blocking', 'should-fix', 'passed'] },
+    title: { type: 'string' },
+    detail: { type: 'string' },
+    evidence: { type: 'array', items: { type: 'string' } },
+    fix: { type: ['string', 'null'] },
+  },
+  required: ['id', 'check', 'severity', 'title', 'detail', 'evidence', 'fix'],
+}
+
+export const CHECK_DOCS_OUTPUT: JsonSchema = {
+  type: 'object',
+  title: 'DocsCheckReport',
+  properties: {
+    url: { type: 'string' },
+    finalUrl: { type: 'string' },
+    checkedAt: { type: 'string' },
+    verdict: { type: 'string', enum: ['can-follow', 'likely-stuck'] },
+    stuckAt: { type: 'array', items: { type: 'string' } },
+    analyzedSource: { type: 'string', enum: ['markdown', 'html'] },
+    'fetch': {
+      type: 'object',
+      properties: {
+        browserStatus: { type: ['integer', 'null'] },
+        agentStatus: { type: ['integer', 'null'] },
+        agentContentType: { type: ['string', 'null'] },
+        markdown: { type: 'string', enum: ['negotiated', 'alternate', 'none'] },
+        markdownUrl: { type: ['string', 'null'] },
+        serverHtmlCodeBlocks: { type: 'integer' },
+        llmsTxt: {
+          type: 'string',
+          enum: ['links-page', 'links-section', 'no-link', 'missing', 'unavailable'],
+        },
+      },
+      required: [
+        'browserStatus',
+        'agentStatus',
+        'agentContentType',
+        'markdown',
+        'markdownUrl',
+        'serverHtmlCodeBlocks',
+        'llmsTxt',
+      ],
+    },
+    installManagers: { type: 'array', items: { type: 'string' } },
+    blocking: { type: 'array', items: DOCS_FINDING_SCHEMA },
+    shouldFix: { type: 'array', items: DOCS_FINDING_SCHEMA },
+    passed: { type: 'array', items: DOCS_FINDING_SCHEMA },
+    findings: { type: 'array', items: DOCS_FINDING_SCHEMA },
+    scope: { type: 'string' },
+    untrustedContentNotice: { type: 'string' },
+  },
+  required: [
+    'url',
+    'finalUrl',
+    'checkedAt',
+    'verdict',
+    'stuckAt',
+    'analyzedSource',
+    'fetch',
+    'installManagers',
+    'blocking',
+    'shouldFix',
+    'passed',
+    'findings',
+    'scope',
+    'untrustedContentNotice',
+  ],
+}
+
+export const LIST_SITE_FIXES_OUTPUT: JsonSchema = {
+  type: 'object',
+  title: 'SiteFixQueue',
+  properties: {
+    ok: { type: 'boolean' },
+    storeId: { type: 'string' },
+    domain: { type: 'string' },
+    plan: { type: 'string' },
+    totalCount: { type: 'integer' },
+    fixes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          fixId: { type: 'string' },
+          rank: { type: 'integer' },
+          band: { type: 'string' },
+          title: { type: 'string' },
+          summary: { type: 'string' },
+          tierRequired: { type: 'string' },
+          status: { type: 'string' },
+          targetUrl: { type: ['string', 'null'] },
+          prompt: { type: ['string', 'null'] },
+          acceptanceCriteria: { type: 'array', items: { type: 'string' } },
+          basis: { type: 'string' },
+        },
+        required: [
+          'fixId',
+          'rank',
+          'band',
+          'title',
+          'summary',
+          'tierRequired',
+          'status',
+          'targetUrl',
+          'prompt',
+          'acceptanceCriteria',
+          'basis',
+        ],
+      },
+    },
+    untrustedContentNotice: { type: 'string' },
+  },
+  required: ['ok', 'storeId', 'domain', 'plan', 'totalCount', 'fixes', 'untrustedContentNotice'],
+}
+
+export const VERIFY_FIX_OUTPUT: JsonSchema = {
+  type: 'object',
+  title: 'VerifyFixResult',
+  properties: {
+    ok: { type: 'boolean' },
+    fixId: { type: 'string' },
+    url: { type: 'string' },
+    verified: { type: 'boolean' },
+    checkedAt: { type: 'string' },
+    checks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          passed: { type: 'boolean' },
+          detail: { type: 'string' },
+        },
+        required: ['name', 'passed', 'detail'],
+      },
+    },
+    indexNow: {
+      type: 'object',
+      properties: {
+        status: { type: 'string' },
+        submittedCount: { type: 'integer' },
+      },
+      required: ['status', 'submittedCount'],
+    },
+    untrustedContentNotice: { type: 'string' },
+  },
+  required: ['ok', 'fixId', 'url', 'verified', 'checkedAt', 'checks', 'untrustedContentNotice'],
 }

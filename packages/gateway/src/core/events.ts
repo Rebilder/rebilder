@@ -135,6 +135,8 @@ export function buildEvent(args: BuildEventArgs): RebilderEventV0 {
     requester: {
       kind: toRequesterKind(args.detection),
       ...(platform !== undefined ? { platform } : {}),
+      ...(args.detection.botToken !== undefined ? { token: args.detection.botToken } : {}),
+      ...(args.detection.botPurpose !== undefined ? { purpose: args.detection.botPurpose } : {}),
       verified: args.detection.verified,
     },
     request: {

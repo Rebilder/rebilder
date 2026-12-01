@@ -228,6 +228,16 @@ describe('init', () => {
     ).toBe(true)
   })
 
+  it('uses SHOPIFY_APP_SECRET (not SHOPIFY_API_SECRET) in the shopify scaffold', async () => {
+    const fake = createFakeRuntime({ files: {} })
+    const scaffold = await runInit(
+      { name: 'init', framework: 'shopify', format: 'pretty', out: null },
+      fake.runtime,
+    )
+    expect(scaffold.contents).toContain('process.env.SHOPIFY_APP_SECRET')
+    expect(scaffold.contents).not.toContain('SHOPIFY_API_SECRET')
+  })
+
   it('states D2.1 at the weight the ruleset gives it', async () => {
     const fake = createFakeRuntime({ files: {} })
     const scaffold = await runInit(

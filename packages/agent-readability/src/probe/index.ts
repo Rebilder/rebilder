@@ -60,6 +60,7 @@ import { utf8Length } from '../extract'
 import { ARS_ROBOTS_TOKEN, robotsDisallowsScanner } from '../robots-policy'
 import { AGENT_ACCEPT, ASSET_ACCEPT, BROWSER_ACCEPT } from './headers'
 import { markdownAlternateTarget, sha256Hex } from '../score'
+import { challengeDetail, detectEdgeChallenge } from '../site-signals'
 import {
   createDnsResolver,
   createPinnedTransport,
@@ -266,8 +267,7 @@ export interface ProbeOptions {
 export type ProbeRejection = 'invalid-url' | 'policy-rejected' | 'budget-exceeded'
 
 export type ProbeOutcome =
-  | { ok: true; evidence: ArsEvidence }
-  | { ok: false; rejection: ProbeRejection; detail: string }
+  { ok: true; evidence: ArsEvidence } | { ok: false; rejection: ProbeRejection; detail: string }
 
 /* ── body reading: streamed, counted, capped ──────────────────────────────── */
 
@@ -602,6 +602,29 @@ export async function probeWithHostPolicy(
     }
   }
 
+  /**
+   * The page-level requests (agent, browser, linked Markdown copy) recognise a
+   * CDN bot challenge served in place of the page and record it as the
+   * `challenge` probe error, with the vendor in `detail` (`../site-signals`
+   * lists the fingerprints and their sources). Without this a 200 challenge
+   * page was scored as a thin page and a 403 one as a generic block. The
+   * origin-level assets (robots.txt, llms.txt, /.well-known/ucp) are not
+   * inspected: their handling is unchanged.
+   */
+  const runPage = async (
+    href: string,
+    headers: Record<string, string>,
+  ): Promise<ArsProbeRecord> => {
+    const record = await run(href, headers)
+    if (!record.result.ok) return record
+    const challenge = detectEdgeChallenge(record.result.capture)
+    if (challenge === null) return record
+    return {
+      requestHeaders: headers,
+      result: { ok: false, error: 'challenge', detail: challengeDetail(challenge) },
+    }
+  }
+
   const evidenceOf = (probes: ArsEvidence['probes']): ProbeOutcome => ({
     ok: true,
     evidence: {
@@ -664,8 +687,8 @@ export async function probeWithHostPolicy(
 
     // 3 — agent, then browser control. Sequential: two quick hits are gentler on
     //     an origin than a simultaneous pair, and the limiter spaces them anyway.
-    const agent = await run(url.toString(), agentHeaders)
-    const browser = await run(url.toString(), browserHeaders)
+    const agent = await runPage(url.toString(), agentHeaders)
+    const browser = await runPage(url.toString(), browserHeaders)
 
     // 3b — the Markdown copy the page links to, when it did not send one (ARS 0.3).
     const linked = markdownAlternateTarget(
@@ -679,7 +702,7 @@ export async function probeWithHostPolicy(
       markdownAlternate =
         rule !== null
           ? skipped(agentHeaders, `robots.txt disallows ${ARS_ROBOTS_TOKEN} for ${linked}`)
-          : await run(linked, agentHeaders)
+          : await runPage(linked, agentHeaders)
     }
 
     // 4 — the two origin-level conventions, and nothing else.

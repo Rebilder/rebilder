@@ -22,7 +22,15 @@ import {
   type ProbeTransport,
 } from '@rebilder/agent-readability/probe'
 import type { ArsVantage } from '@rebilder/agent-readability'
-import type { IndexClient, IndexLookup } from '../src/index-client'
+import {
+  resolveApiKey,
+  type IndexClient,
+  type IndexLookup,
+  type ListSiteFixesParams,
+  type SiteFixesResult,
+  type VerifyFixParams,
+  type VerifyFixResult,
+} from '../src/index-client'
 import type { Scanner } from '../src/scanner'
 import { createServer, type McpServer } from '../src/server'
 
@@ -189,24 +197,96 @@ export function scannerForSite(
 
 export interface FakeIndexClient extends IndexClient {
   readonly lookups: string[]
+  readonly fixCalls: ListSiteFixesParams[]
+  readonly verifyCalls: VerifyFixParams[]
 }
 
-export function indexClientFor(answer: (domain: string) => IndexLookup): FakeIndexClient {
-  const lookups: string[] = []
-  return {
-    lookups,
-    baseUrl: 'https://rebilder.com',
-    lookup(domain: string) {
-      lookups.push(domain)
-      return Promise.resolve(answer(domain))
-    },
-  }
+export interface IndexClientFakeOptions {
+  readonly lookup?: (domain: string) => IndexLookup
+  readonly apiKey?: string
+  readonly listSiteFixes?: (params: ListSiteFixesParams) => SiteFixesResult
+  readonly verifyFix?: (params: VerifyFixParams) => VerifyFixResult
 }
 
 export const NOT_LISTED = (domain: string): IndexLookup => ({
   kind: 'not-listed',
   url: `https://rebilder.com/api/public/index/${domain}`,
 })
+
+export function indexClientFor(
+  answerOrOptions: ((domain: string) => IndexLookup) | IndexClientFakeOptions = NOT_LISTED,
+): FakeIndexClient {
+  const options: IndexClientFakeOptions =
+    typeof answerOrOptions === 'function' ? { lookup: answerOrOptions } : answerOrOptions
+  const lookupAnswer = options.lookup ?? NOT_LISTED
+  const apiKey = resolveApiKey(options.apiKey)
+  const lookups: string[] = []
+  const fixCalls: ListSiteFixesParams[] = []
+  const verifyCalls: VerifyFixParams[] = []
+
+  return {
+    lookups,
+    fixCalls,
+    verifyCalls,
+    baseUrl: 'https://rebilder.com',
+    hasApiKey: apiKey !== undefined,
+    lookup(domain: string) {
+      lookups.push(domain)
+      return Promise.resolve(lookupAnswer(domain))
+    },
+    listSiteFixes(params: ListSiteFixesParams = {}) {
+      if (!apiKey) return Promise.resolve({ kind: 'unauthenticated' })
+      fixCalls.push(params)
+      if (options.listSiteFixes !== undefined) {
+        return Promise.resolve(options.listSiteFixes(params))
+      }
+      return Promise.resolve({
+        kind: 'ok',
+        url: 'https://rebilder.com/v1/site-fixes',
+        data: {
+          storeId: 'store_test_1',
+          domain: 'example.com',
+          plan: 'pro',
+          totalCount: 1,
+          fixes: [
+            {
+              fixId: 'fix_1',
+              rank: 1,
+              band: 'readability',
+              title: 'Serve Markdown on /products/kettle',
+              summary: 'Agent Accept returns HTML instead of Markdown.',
+              tierRequired: 'pro',
+              status: 'open',
+              targetUrl: 'https://example.com/products/kettle',
+              prompt: 'Add text/markdown content negotiation for /products/kettle.',
+              acceptanceCriteria: ['GET /products/kettle with Accept: text/markdown returns 200'],
+              basis: 'measured',
+            },
+          ],
+        },
+      })
+    },
+    verifyFix(params: VerifyFixParams) {
+      if (!apiKey) return Promise.resolve({ kind: 'unauthenticated' })
+      verifyCalls.push(params)
+      if (options.verifyFix !== undefined) {
+        return Promise.resolve(options.verifyFix(params))
+      }
+      return Promise.resolve({
+        kind: 'ok',
+        url: 'https://rebilder.com/v1/site-fixes/verify',
+        data: {
+          fixId: params.fixId,
+          url: params.url ?? 'https://example.com/products/kettle',
+          verified: true,
+          checkedAt: '2026-11-30T12:00:00Z',
+          checks: [{ name: 'reachability', passed: true, detail: '200 OK' }],
+          indexNow: { status: 'submitted', submittedCount: 1 },
+        },
+      })
+    },
+  }
+}
 
 export interface Harness {
   readonly server: McpServer
@@ -216,7 +296,7 @@ export interface Harness {
 
 export function createHarness(
   options: SiteOptions = {},
-  answer: (domain: string) => IndexLookup = NOT_LISTED,
+  answer: ((domain: string) => IndexLookup) | IndexClientFakeOptions = NOT_LISTED,
 ): Harness {
   const scanner = scannerForSite(options)
   const indexClient = indexClientFor(answer)
@@ -254,7 +334,7 @@ export function callFrame(
 /** Initializes the server and returns it ready for tool calls. */
 export async function readyHarness(
   options: SiteOptions = {},
-  answer: (domain: string) => IndexLookup = NOT_LISTED,
+  answer: ((domain: string) => IndexLookup) | IndexClientFakeOptions = NOT_LISTED,
 ): Promise<Harness> {
   const harness = createHarness(options, answer)
   await harness.server.handleLine(initializeFrame())

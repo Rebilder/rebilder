@@ -4,6 +4,10 @@ Notable changes to `@rebilder/render-md`. Dates are the day each version reached
 
 ## Unreleased
 
+## 0.5.0 (2026-11-30)
+
+- Use `renderPricingJsonLd` to add structured pricing data to service and software pages.
+
 ## 0.4.1 (2026-10-06)
 
 - The source code is public at https://github.com/rebilder/rebilder/tree/main/packages/render-md. `repository` and `bugs` point there, and issues and pull requests are welcome.

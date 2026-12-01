@@ -129,11 +129,12 @@ describe('guardUrl — the §5.2 expansion', () => {
     if (!result.ok) expect(result.reason).toMatch(reason)
   })
 
-  it('strips the DNS root dot before the suffix checks', () => {
-    // `169.254.169.254.` and `db.internal.` resolve identically to the undotted
-    // forms; without normalisation they walk straight past both checks.
+  it('strips trailing DNS root dots before the suffix checks', () => {
+    // `169.254.169.254.` and `db.internal..` must not walk past suffix or IP checks.
     expect(guardUrl('https://169.254.169.254./', PUBLIC_ONLY).ok).toBe(false)
     expect(guardUrl('https://db.internal./', PUBLIC_ONLY).ok).toBe(false)
+    expect(guardUrl('https://db.internal../', PUBLIC_ONLY).ok).toBe(false)
+    expect(guardUrl('https://localhost../', PUBLIC_ONLY).ok).toBe(false)
   })
 
   it('allows http, private hosts and odd ports ONLY under the local capability', () => {
@@ -162,11 +163,17 @@ describe('classifyIp — IPv6, including the v4-inside-v6 forms', () => {
     ['ff02::1', 'multicast'],
     ['2001:db8::1', 'documentation'],
     ['100::1', 'discard-only'],
+    ['::ffff:0:10.0.0.1', 'IPv4-translated'],
+    ['::ffff:0:8.8.8.8', 'IPv4-translated'],
     ['::ffff:169.254.169.254', 'IPv4-mapped'], // the AWS metadata address in v6 clothing
     ['::ffff:10.0.0.5', 'IPv4-mapped'],
     ['::127.0.0.1', 'IPv4-compatible'],
+    ['64:ff9b:1::1', 'NAT64 local-use'],
     ['64:ff9b::10.0.0.5', 'NAT64'],
+    ['2001::1', 'Teredo'],
     ['2002:0a00:0001::', '6to4'],
+    ['fec0::1', 'site-local'],
+    ['feff::1', 'site-local'],
   ])('treats %s as reserved', (address, label) => {
     const classification = classifyIp(address)
     expect(classification.family).toBe(6)

@@ -71,10 +71,27 @@ export type ResponseSourceV0 =
  */
 export type ResponseCoverageV0 = 'sourced' | 'unsourced' | 'not-applicable'
 
+/**
+ * ADDITIVE v0.9 — operational purpose of the matched bot or agent.
+ * Mirrors `BotPurpose` in `@rebilder/agent-detect` (duplicated rather than
+ * imported so `@rebilder/events` stays zero-dependency).
+ */
+export type RequesterPurposeV0 =
+  | 'training'
+  | 'search'
+  | 'user'
+  | 'coding-agent'
+  | 'crawler'
+  | 'unknown'
+
 export interface RebilderEventRequesterV0 {
   kind: RequesterKindV0
   /** Present when the platform is identifiable (headers/signature/UA). */
   platform?: RequesterPlatformV0
+  /** ADDITIVE v0.9 — canonical bot token when matched from UA (e.g. 'GPTBot', 'Claude-User'). */
+  token?: string
+  /** ADDITIVE v0.9 — operational purpose of the matched bot or agent. */
+  purpose?: RequesterPurposeV0
   /** True only for cryptographically verified agents (Web Bot Auth / Signature-Agent). */
   verified: boolean
 }
@@ -91,13 +108,10 @@ export interface RebilderEventRequestV0 {
 /**
  * What was served.
  *
- * **`status` (the upstream HTTP status) is deliberately absent and must not be
- * re-proposed as a field.** The gateway's `handleRequest` emits and returns
- * `Promise<Response | null>` *before* the merchant's own handler runs, so it
- * never observes the upstream status. Capturing it would mean wrapping and
- * buffering the downstream response — a breaking change to the public SDK
- * contract, on the HTML path, which is 100% of human traffic. If we ever want
- * it, it is its own design, not a field. (CHANGELOG 0.2.0.)
+ * `status` is optional and additive: emitters that observe the HTTP status
+ * (e.g. markdown/protocol/denied responses, edge workers, or log adapters)
+ * may record an integer HTTP status code (100..599); emitters that delegate
+ * HTML pass-through without buffering omit it.
  */
 export interface RebilderEventResponseV0 {
   /** Actual compiled-in presentation served; not a downstream AI model identity. */
@@ -117,6 +131,8 @@ export interface RebilderEventResponseV0 {
   source?: ResponseSourceV0
   /** ADDITIVE v0.2. Did a configured source resolve for this URL? */
   coverage?: ResponseCoverageV0
+  /** ADDITIVE v0.9. HTTP response status code (integer 100..599) when observed by the emitter. */
+  status?: number
 }
 
 /**

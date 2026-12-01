@@ -21,7 +21,8 @@ export function headersToRecord(headers: Headers): Record<string, string> {
  *    canonical HTML.** agent-detect already guarantees a known crawler UA
  *    classifies as 'crawler' even when the request sends
  *    `Accept: text/markdown` — the markdown path is unreachable for crawlers.
- * 2. Protocol route (/.well-known/ucp, /mcp, /acp) → 'protocol'. This
+ * 2. Protocol route (/.well-known/ucp, /.well-known/agent-card.json, /mcp,
+ *    /acp, /a2a) → 'protocol'. This
  *    includes agent-classified requests on a protocol route that did NOT ask
  *    for markdown: a Web Bot Auth-signed UCP/MCP call carries Signature-Agent
  *    (which detect() ranks above the protocol route, classifying it 'agent'),

@@ -100,11 +100,10 @@ export function applyVerification(
   detection: DetectionResult,
   result: VerificationResult,
 ): DetectionResult {
+  // Cryptographically verified platform identity always overrides any
+  // unverified User-Agent claim so a verified agent cannot spoof another
+  // platform's access-control rule via its User-Agent header.
   const platform =
-    result.verified &&
-    result.platform !== undefined &&
-    (detection.platform === null || detection.platform === 'unknown')
-      ? result.platform
-      : detection.platform
+    result.verified && result.platform !== undefined ? result.platform : detection.platform
   return { ...detection, verified: result.verified, platform }
 }

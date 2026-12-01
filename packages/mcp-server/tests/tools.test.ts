@@ -357,6 +357,8 @@ describe('explain_check', () => {
     expect(text).not.toContain('UNTRUSTED CONTENT')
     expect(harness.scanner.requested).toHaveLength(0)
     expect(harness.indexClient.lookups).toHaveLength(0)
+    expect(harness.indexClient.fixCalls).toHaveLength(0)
+    expect(harness.indexClient.verifyCalls).toHaveLength(0)
   })
 
   it('answers an unknown id with an error RESULT listing the real ones', async () => {
@@ -430,7 +432,7 @@ describe('get_index_entry', () => {
 /* ── install_snippet ──────────────────────────────────────────────────────── */
 
 describe('install_snippet', () => {
-  it('generates a Next.js install with no network call at all', async () => {
+  it('generates a Next.js install with 2-arg createGatewayProxy and no network call', async () => {
     const harness = await readyHarness()
     const { structured, text, isError } = await call(harness, 'install_snippet', {
       framework: 'next',
@@ -442,24 +444,60 @@ describe('install_snippet', () => {
     const files = arrayAt(structured['files']).map((file) => String(objectAt(file)['path']))
     expect(files).toEqual(['lib/gateway-config.ts', 'proxy.ts'])
     expect(text).toContain("storeId: 'store_abc-123'")
-    expect(text).toContain('createGatewayProxy')
+    expect(text).toContain('createGatewayProxy(gatewayConfig, () => NextResponse.next())')
+    expect(text).toContain('onEvent:')
     expect(harness.scanner.requested).toHaveLength(0)
     expect(harness.indexClient.lookups).toHaveLength(0)
+    expect(harness.indexClient.fixCalls).toHaveLength(0)
+    expect(harness.indexClient.verifyCalls).toHaveLength(0)
   })
 
-  it('covers every framework the gateway ships an adapter for', async () => {
+  it('covers every framework the CLI init command supports', async () => {
     const harness = await readyHarness()
     const expected: Record<string, string> = {
       next: 'proxy.ts',
       node: 'server.ts',
       edge: 'worker.ts',
       shopify: 'app/proxy/route.ts',
+      fetch: 'middleware.ts',
+      sveltekit: 'src/hooks.server.ts',
+      nuxt: 'server/middleware/rebilder.ts',
+      astro: 'src/middleware.ts',
+      'react-router': 'app/root.tsx',
+      remix: 'server.ts',
+      hono: 'src/index.ts',
+      bun: 'server.ts',
+      deno: 'main.ts',
+      netlify: 'netlify/edge-functions/rebilder.ts',
+      vercel: 'middleware.ts',
     }
     for (const [framework, entry] of Object.entries(expected)) {
-      const { structured } = await call(harness, 'install_snippet', { framework })
+      const { structured, isError } = await call(harness, 'install_snippet', { framework })
+      expect(isError, framework).toBe(false)
       const files = arrayAt(structured['files']).map((file) => String(objectAt(file)['path']))
-      expect(files).toContain(entry)
+      expect(files, framework).toContain(entry)
     }
+  })
+
+  it('uses SHOPIFY_APP_SECRET (not SHOPIFY_API_SECRET) in the Shopify snippet', async () => {
+    const harness = await readyHarness()
+    const { text, isError } = await call(harness, 'install_snippet', { framework: 'shopify' })
+    expect(isError).toBe(false)
+    expect(text).toContain('process.env.SHOPIFY_APP_SECRET')
+    expect(text).not.toContain('SHOPIFY_API_SECRET')
+  })
+
+  it('wires createHttpEventSink and onEvent when include_events is true', async () => {
+    const harness = await readyHarness()
+    const { structured, text, isError } = await call(harness, 'install_snippet', {
+      framework: 'next',
+      package_manager: 'pnpm',
+      include_events: true,
+    })
+    expect(isError).toBe(false)
+    expect(structured['installCommand']).toBe('pnpm add @rebilder/gateway @rebilder/events')
+    expect(text).toContain("import { createHttpEventSink } from '@rebilder/events'")
+    expect(text).toContain('onEvent: (event) => sink?.emit(event),')
   })
 
   it('uses the caller’s package manager verbatim', async () => {

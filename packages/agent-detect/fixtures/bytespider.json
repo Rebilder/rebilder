@@ -1,0 +1,23 @@
+{
+  "name": "bytespider",
+  "description": "ByteDance's AI crawler, Bytespider. Classifies as agent/bytedance from the User-Agent alone, at medium confidence, the same way GPTBot and ClaudeBot do. ByteDance publishes no English documentation; Cloudflare's bot reference (https://developers.cloudflare.com/ai-crawl-control/reference/bots/, fetched 2026-11-15) lists the `Bytespider` token, operator ByteDance, category AI Crawler. The full User-Agent in the first sample is the form commonly reported in server logs, not a vendor-published string and not captured from our own traffic; the other headers are illustrative. Replace a sample with a real capture the first time one is observed.",
+  "samples": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; Bytespider; https://zhanzhang.toutiao.com/)",
+        "host": "store.example.com"
+      },
+      "url": "https://store.example.com/products/linen-shirt",
+      "expected": { "kind": "agent", "platform": "bytedance", "acceptsMarkdown": false }
+    },
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "Bytespider"
+      },
+      "url": "/collections/all",
+      "expected": { "kind": "agent", "platform": "bytedance", "acceptsMarkdown": false }
+    }
+  ]
+}

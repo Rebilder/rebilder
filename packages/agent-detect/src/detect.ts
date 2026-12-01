@@ -1,4 +1,11 @@
-import type { AgentPlatform, DetectInput, DetectionResult } from './types'
+import type {
+  AgentPlatform,
+  BotCategory,
+  BotPurpose,
+  DetectInput,
+  DetectionResult,
+  KnownBotCatalogEntry,
+} from './types'
 
 // ---------------------------------------------------------------------------
 // Header utilities
@@ -116,7 +123,14 @@ function platformForSignatureAgentHost(host: string): AgentPlatform {
 // Protocol routes
 // ---------------------------------------------------------------------------
 
-const PROTOCOL_ROUTES = ['/.well-known/ucp', '/.well-known/acp', '/mcp', '/acp'] as const
+const PROTOCOL_ROUTES = [
+  '/.well-known/ucp',
+  '/.well-known/acp',
+  '/.well-known/agent-card.json',
+  '/mcp',
+  '/acp',
+  '/a2a',
+] as const
 
 function pathnameOf(url: string): string {
   try {
@@ -143,6 +157,10 @@ function matchProtocolRoute(pathname: string): string | null {
 interface UaEntry {
   pattern: string
   platform: AgentPlatform
+  token: string
+  purpose: BotPurpose
+  vendor: string
+  category: BotCategory
 }
 
 /**
@@ -160,16 +178,16 @@ interface UaEntry {
  * is the single worst outcome available here.
  */
 const CRAWLER_UA: readonly UaEntry[] = [
-  { pattern: 'googlebot', platform: 'googlebot' },
-  { pattern: 'bingbot', platform: 'bingbot' },
+  { pattern: 'googlebot', platform: 'googlebot', token: 'Googlebot', purpose: 'search', vendor: 'Google', category: 'search-crawler' },
+  { pattern: 'bingbot', platform: 'bingbot', token: 'bingbot', purpose: 'search', vendor: 'Microsoft', category: 'search-crawler' },
   // Bing Ads landing-page quality crawler. Its own UA points at
   // bing.com/bingbot.htm, so it is attributed to the bingbot platform.
-  { pattern: 'adidxbot', platform: 'bingbot' },
+  { pattern: 'adidxbot', platform: 'bingbot', token: 'adidxbot', purpose: 'crawler', vendor: 'Microsoft', category: 'ads-crawler' },
   // Microsoft product previews (link unfurling in Teams, Outlook, and the
   // like). A separate platform because it is not Bing and not an assistant:
   // attributing it to `bingbot` would inflate a merchant's Bing figure with
   // traffic that never touched the index.
-  { pattern: 'microsoftpreview', platform: 'microsoft-preview' },
+  { pattern: 'microsoftpreview', platform: 'microsoft-preview', token: 'MicrosoftPreview', purpose: 'crawler', vendor: 'Microsoft', category: 'preview-crawler' },
   // Apple's search crawler for Spotlight, Siri and Safari suggestions, so it
   // sits with Googlebot on the canonical-HTML side. Source:
   // https://support.apple.com/en-us/119829 (UA "contains Applebot", e.g.
@@ -178,45 +196,137 @@ const CRAWLER_UA: readonly UaEntry[] = [
   // robots.txt token that "does not crawl webpages"; it only controls whether
   // Applebot's crawl may train Apple's models, and it never arrives as a
   // User-Agent of its own.
-  { pattern: 'applebot', platform: 'applebot' },
+  { pattern: 'applebot', platform: 'applebot', token: 'Applebot', purpose: 'search', vendor: 'Apple', category: 'search-crawler' },
+  // Meta's link-preview fetcher. Source:
+  // https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers
+  // (`facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)`).
+  // Meta states its primary purpose is to crawl a page "shared on one of
+  // Meta's family of apps" and show its title, description and thumbnail.
+  // That is the MicrosoftPreview job, so it is a crawler for the same reasons:
+  // the card is built from the canonical page's own tags, and a merchant's
+  // agent rules must not break a shared link. Its own platform keeps link
+  // previews out of the Meta AI figure.
+  { pattern: 'facebookexternalhit', platform: 'meta-preview', token: 'facebookexternalhit', purpose: 'crawler', vendor: 'Meta', category: 'preview-crawler' },
+  // Meta's advertising crawler. Same source (`meta-externalads/1.1 (+...)`):
+  // it "crawls the web for use cases such as improving advertising and other
+  // business-related products and services". It is not an AI assistant, and
+  // an advertiser's landing page must look the same to it as to a customer,
+  // so it takes the adidxbot side of the asymmetry above. Its own platform
+  // keeps advertising crawls out of the Meta AI figure.
+  { pattern: 'meta-externalads', platform: 'meta-ads', token: 'meta-externalads', purpose: 'crawler', vendor: 'Meta', category: 'ads-crawler' },
 ]
 
 /** Order matters: more specific tokens before broader ones. */
 const AGENT_UA: readonly UaEntry[] = [
-  { pattern: 'claude-code', platform: 'claude-code' },
-  { pattern: 'opencode', platform: 'opencode' },
-  { pattern: 'chatgpt-user', platform: 'chatgpt' },
-  { pattern: 'oai-searchbot', platform: 'chatgpt' },
-  { pattern: 'gptbot', platform: 'chatgpt' },
-  { pattern: 'perplexitybot', platform: 'perplexity' },
-  { pattern: 'perplexity-user', platform: 'perplexity' },
-  { pattern: 'google-extended', platform: 'gemini' },
-  { pattern: 'gemini', platform: 'gemini' },
-  { pattern: 'claude-web', platform: 'claude' },
-  { pattern: 'claudebot', platform: 'claude' },
-  { pattern: 'claude-user', platform: 'claude' },
-  { pattern: 'anthropic-ai', platform: 'claude' },
+  { pattern: 'claude-code', platform: 'claude-code', token: 'Claude-Code', purpose: 'coding-agent', vendor: 'Anthropic', category: 'coding-agent' },
+  { pattern: 'opencode', platform: 'opencode', token: 'OpenCode', purpose: 'coding-agent', vendor: 'OpenCode', category: 'coding-agent' },
+  { pattern: 'chatgpt-user', platform: 'chatgpt', token: 'ChatGPT-User', purpose: 'user', vendor: 'OpenAI', category: 'ai-assistant' },
+  { pattern: 'oai-searchbot', platform: 'chatgpt', token: 'OAI-SearchBot', purpose: 'search', vendor: 'OpenAI', category: 'ai-search' },
+  { pattern: 'gptbot', platform: 'chatgpt', token: 'GPTBot', purpose: 'training', vendor: 'OpenAI', category: 'ai-crawler' },
+  { pattern: 'perplexitybot', platform: 'perplexity', token: 'PerplexityBot', purpose: 'search', vendor: 'Perplexity', category: 'ai-search' },
+  { pattern: 'perplexity-user', platform: 'perplexity', token: 'Perplexity-User', purpose: 'user', vendor: 'Perplexity', category: 'ai-assistant' },
+  { pattern: 'google-extended', platform: 'gemini', token: 'Google-Extended', purpose: 'training', vendor: 'Google', category: 'ai-crawler' },
+  { pattern: 'gemini', platform: 'gemini', token: 'Gemini', purpose: 'user', vendor: 'Google', category: 'ai-assistant' },
+  { pattern: 'claude-web', platform: 'claude', token: 'Claude-Web', purpose: 'training', vendor: 'Anthropic', category: 'ai-crawler' },
+  { pattern: 'claudebot', platform: 'claude', token: 'ClaudeBot', purpose: 'training', vendor: 'Anthropic', category: 'ai-crawler' },
+  { pattern: 'claude-user', platform: 'claude', token: 'Claude-User', purpose: 'user', vendor: 'Anthropic', category: 'ai-assistant' },
+  { pattern: 'anthropic-ai', platform: 'claude', token: 'anthropic-ai', purpose: 'training', vendor: 'Anthropic', category: 'ai-crawler' },
+  // Anthropic's search indexer and its hosted browsers. Sources:
+  // https://support.claude.com/en/articles/8896518-does-anthropic-crawl-the-web
+  // (robots.txt token `Claude-SearchBot`) and
+  // https://support.claude.com/en/articles/18234133 (hosted browsers add a
+  // `Claude-Agent/1.0` token to a Chrome UA; match the token, not the string).
+  { pattern: 'claude-searchbot', platform: 'claude', token: 'Claude-SearchBot', purpose: 'search', vendor: 'Anthropic', category: 'ai-search' },
+  { pattern: 'claude-agent', platform: 'claude', token: 'Claude-Agent', purpose: 'user', vendor: 'Anthropic', category: 'ai-agent' },
   // Meta's AI crawler (model training and Meta product indexing) and its
   // user-initiated fetcher. Source, both tokens:
   // https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers
   // (`meta-externalagent/1.1 (+...)`, `meta-externalfetcher/1.1 (+...)`).
-  { pattern: 'meta-externalagent', platform: 'meta' },
-  { pattern: 'meta-externalfetcher', platform: 'meta' },
+  { pattern: 'meta-externalagent', platform: 'meta', token: 'meta-externalagent', purpose: 'training', vendor: 'Meta', category: 'ai-crawler' },
+  { pattern: 'meta-externalfetcher', platform: 'meta', token: 'meta-externalfetcher', purpose: 'user', vendor: 'Meta', category: 'ai-assistant' },
+  // Meta AI's search indexer, same source (`meta-webindexer/1.1 (+...)`): it
+  // "navigates the web to improve Meta AI search result quality", so that
+  // Meta AI can "cite and link to your content". The same job as
+  // OAI-SearchBot and Claude-SearchBot, which are agents, so it is one too.
+  { pattern: 'meta-webindexer', platform: 'meta', token: 'meta-webindexer', purpose: 'search', vendor: 'Meta', category: 'ai-search' },
   // Source: https://developer.amazon.com/amazonbot
   // (`Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Amazonbot/0.1) Chrome/W.X.Y.Z Safari/537.36`).
-  { pattern: 'amazonbot', platform: 'amazon' },
+  { pattern: 'amazonbot', platform: 'amazon', token: 'Amazonbot', purpose: 'search', vendor: 'Amazon', category: 'ai-search' },
   // DuckDuckGo's real-time fetcher for DuckAssist answers. Source:
   // https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot
   // (`DuckAssistBot/1.2; (+http://duckduckgo.com/duckassistbot.html)`).
-  { pattern: 'duckassistbot', platform: 'duckduckgo' },
+  { pattern: 'duckassistbot', platform: 'duckduckgo', token: 'DuckAssistBot', purpose: 'user', vendor: 'DuckDuckGo', category: 'ai-assistant' },
   // Mistral's user-initiated fetcher: it visits a page when a user's question
   // needs it, and is not an automatic crawler. Source: https://docs.mistral.ai/robots
   // (`Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; MistralAI-User/1.0; +https://docs.mistral.ai/robots)`).
-  { pattern: 'mistralai-user', platform: 'mistral' },
+  { pattern: 'mistralai-user', platform: 'mistral', token: 'MistralAI-User', purpose: 'user', vendor: 'Mistral', category: 'ai-assistant' },
+  // ByteDance's crawler. ByteDance publishes no English documentation for it;
+  // Cloudflare's bot reference lists `Bytespider`, operator ByteDance, in the
+  // "AI Crawler" category alongside GPTBot and ClaudeBot. Source:
+  // https://developers.cloudflare.com/ai-crawl-control/reference/bots/
+  // Classified the way GPTBot and ClaudeBot are: an agent, on its own platform.
+  { pattern: 'bytespider', platform: 'bytedance', token: 'Bytespider', purpose: 'training', vendor: 'ByteDance', category: 'ai-crawler' },
+  // Keep these bot registry entries in sync with the WordPress plugin.
+  { pattern: 'google-cloudvertexbot', platform: 'google-vertex', token: 'Google-CloudVertexBot', purpose: 'search', vendor: 'Google', category: 'ai-search' },
+  { pattern: 'googleother', platform: 'google-other', token: 'GoogleOther', purpose: 'crawler', vendor: 'Google', category: 'crawler' },
+  { pattern: 'youbot', platform: 'you', token: 'YouBot', purpose: 'search', vendor: 'You.com', category: 'ai-search' },
+  { pattern: 'grok', platform: 'grok', token: 'Grok', purpose: 'user', vendor: 'xAI', category: 'ai-assistant' },
+  { pattern: 'deepseek', platform: 'deepseek', token: 'DeepSeek', purpose: 'training', vendor: 'DeepSeek', category: 'ai-crawler' },
+  { pattern: 'novaact', platform: 'amazon', token: 'NovaAct', purpose: 'user', vendor: 'Amazon', category: 'ai-agent' },
+  { pattern: 'ccbot', platform: 'commoncrawl', token: 'CCBot', purpose: 'training', vendor: 'Common Crawl', category: 'ai-crawler' },
+  { pattern: 'ai2bot', platform: 'allenai', token: 'AI2Bot', purpose: 'training', vendor: 'Allen Institute for AI', category: 'ai-crawler' },
+  { pattern: 'diffbot', platform: 'diffbot', token: 'Diffbot', purpose: 'crawler', vendor: 'Diffbot', category: 'ai-crawler' },
+  { pattern: 'cohere-ai', platform: 'cohere', token: 'cohere-ai', purpose: 'training', vendor: 'Cohere', category: 'ai-crawler' },
+  { pattern: 'cursor', platform: 'cursor', token: 'Cursor', purpose: 'coding-agent', vendor: 'Anysphere', category: 'coding-agent' },
+  { pattern: 'codex', platform: 'codex', token: 'Codex', purpose: 'coding-agent', vendor: 'OpenAI', category: 'coding-agent' },
+  { pattern: 'devin', platform: 'devin', token: 'Devin', purpose: 'coding-agent', vendor: 'Cognition', category: 'coding-agent' },
+  { pattern: 'windsurf', platform: 'windsurf', token: 'Windsurf', purpose: 'coding-agent', vendor: 'Windsurf', category: 'coding-agent' },
 ]
+
+/**
+ * Canonical catalog of every recognised crawler and agent bot token, derived
+ * directly from `CRAWLER_UA` and `AGENT_UA` so downstream tools and scanners
+ * share a single source of truth with `detect()`.
+ */
+export const KNOWN_BOT_CATALOG: readonly KnownBotCatalogEntry[] = Object.freeze([
+  ...CRAWLER_UA.map(
+    (entry): KnownBotCatalogEntry =>
+      Object.freeze({
+        token: entry.token,
+        pattern: entry.pattern,
+        kind: 'crawler',
+        platform: entry.platform,
+        purpose: entry.purpose,
+        vendor: entry.vendor,
+        category: entry.category,
+      }),
+  ),
+  ...AGENT_UA.map(
+    (entry): KnownBotCatalogEntry =>
+      Object.freeze({
+        token: entry.token,
+        pattern: entry.pattern,
+        kind: 'agent',
+        platform: entry.platform,
+        purpose: entry.purpose,
+        vendor: entry.vendor,
+        category: entry.category,
+      }),
+  ),
+])
 
 function findUaEntry(ua: string, table: readonly UaEntry[]): UaEntry | undefined {
   return table.find((entry) => ua.includes(entry.pattern))
+}
+
+function botMetaFor(entry: UaEntry | undefined, fallbackPurpose?: BotPurpose): Pick<DetectionResult, 'botToken' | 'botPurpose'> {
+  if (entry !== undefined) {
+    return { botToken: entry.token, botPurpose: entry.purpose }
+  }
+  if (fallbackPurpose !== undefined) {
+    return { botPurpose: fallbackPurpose }
+  }
+  return {}
 }
 
 // ---------------------------------------------------------------------------
@@ -267,7 +377,13 @@ export function detect(input: DetectInput): DetectionResult {
   // 0. Cloaking guardrail: a known crawler UA always classifies as crawler,
   //    even if other signals fired. Googlebot never takes the agent path.
   if (crawlerMatch !== undefined) {
-    return { ...base, kind: 'crawler', platform: crawlerMatch.platform, confidence: 'medium' }
+    return {
+      ...base,
+      kind: 'crawler',
+      platform: crawlerMatch.platform,
+      ...botMetaFor(crawlerMatch),
+      confidence: 'medium',
+    }
   }
 
   // 1. Accept: text/markdown — the cheapest, most explicit agent signal.
@@ -276,7 +392,13 @@ export function detect(input: DetectInput): DetectionResult {
     const signaturePlatform =
       signatureAgentHost !== null ? platformForSignatureAgentHost(signatureAgentHost) : null
     const platform = signaturePlatform ?? agentUaMatch?.platform ?? 'unknown'
-    return { ...base, kind: 'agent', platform, confidence: 'high' }
+    return {
+      ...base,
+      kind: 'agent',
+      platform,
+      ...botMetaFor(agentUaMatch, 'unknown'),
+      confidence: 'high',
+    }
   }
 
   // 2. Web Bot Auth headers — parse only here; cryptographic verification is
@@ -286,6 +408,7 @@ export function detect(input: DetectInput): DetectionResult {
       ...base,
       kind: 'agent',
       platform: platformForSignatureAgentHost(signatureAgentHost),
+      ...botMetaFor(agentUaMatch, 'unknown'),
       confidence: 'high',
     }
   }
@@ -294,6 +417,7 @@ export function detect(input: DetectInput): DetectionResult {
       ...base,
       kind: 'agent',
       platform: agentUaMatch?.platform ?? 'unknown',
+      ...botMetaFor(agentUaMatch, 'unknown'),
       confidence: 'medium',
     }
   }
@@ -304,13 +428,20 @@ export function detect(input: DetectInput): DetectionResult {
       ...base,
       kind: 'protocol',
       platform: agentUaMatch?.platform ?? null,
+      ...botMetaFor(agentUaMatch),
       confidence: 'high',
     }
   }
 
   // 4. UA heuristics — fallback only, capped at medium confidence.
   if (agentUaMatch !== undefined) {
-    return { ...base, kind: 'agent', platform: agentUaMatch.platform, confidence: 'medium' }
+    return {
+      ...base,
+      kind: 'agent',
+      platform: agentUaMatch.platform,
+      ...botMetaFor(agentUaMatch),
+      confidence: 'medium',
+    }
   }
 
   // 5. Default: human. High confidence only with a browserish Accept/UA.

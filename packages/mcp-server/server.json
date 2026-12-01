@@ -3,7 +3,7 @@
   "name": "com.rebilder/mcp-server",
   "title": "Rebilder Agent Readability",
   "description": "Check how well AI agents can read a web page: a score, the evidence and a ranked fix list.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "websiteUrl": "https://rebilder.com/spec/ars",
   "repository": {
     "url": "https://github.com/rebilder/rebilder",
@@ -15,7 +15,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@rebilder/mcp-server",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "transport": {
         "type": "stdio"
       },
@@ -29,10 +29,17 @@
         },
         {
           "name": "REBILDER_API_URL",
-          "description": "Base URL for the public readability index read by get_index_entry. https only.",
+          "description": "Base URL for the Rebilder API used by get_index_entry, list_site_fixes, and verify_fix. https only.",
           "isRequired": false,
           "format": "string",
           "default": "https://rebilder.com"
+        },
+        {
+          "name": "REBILDER_API_KEY",
+          "description": "Optional store API key for list_site_fixes and verify_fix. Unset keeps local tools credential-free.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
         }
       ]
     }

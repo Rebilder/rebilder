@@ -4,6 +4,12 @@ Notable changes to `@rebilder/agent-readability`. A patch release never changes 
 
 ## Unreleased
 
+## 0.5.0 (2026-11-30)
+
+- Inspect declared robots.txt content signals, pricing and limits, and pages that depend on JavaScript. These observations sit alongside the ARS score.
+- **The probe recognises CDN bot challenges.** A Cloudflare, Vercel, DataDome or HUMAN challenge served in place of the page (including one returned with HTTP 200) is recorded as the `challenge` probe error, with the vendor in `detail`, instead of being read as a thin page. `score()` already reports that error as `unscored / blocked-at-edge`; the scorer, the ruleset hash and every conformance fixture are unchanged. Fingerprints and their vendor sources are listed in `src/site-signals.ts`.
+- New unscored helpers on the root: `detectEdgeChallenge`, `edgeChallengeOf`, `challengeDetail`, `parseChallengeDetail`, `indexSignalsOf` and `pageIndexSignals` (noindex directives and the declared canonical), `declaredPageFacts` (the extractor's stated modified date and price sources), and `decideRobots`. None of them is read by `score()`.
+
 ## 0.4.0 (2026-10-06)
 
 Implements **ARS 0.3**. The weights and checks are unchanged; two rules widened, so this ships as a minor version and scores carry the new ruleset hash.

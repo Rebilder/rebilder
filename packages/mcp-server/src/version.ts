@@ -16,7 +16,7 @@ export const ARS_LABEL = `ARS ${ARS_SPEC_VERSION.split('.').slice(0, 2).join('.'
 
 export const SERVER_NAME = '@rebilder/mcp-server'
 export const SERVER_TITLE = 'Rebilder — Agent Readability'
-export const SERVER_VERSION = '0.4.0'
+export const SERVER_VERSION = '0.5.0'
 
 /**
  * The newest MCP revision this server implements. `2025-06-18` introduced tool

@@ -17,6 +17,7 @@ export const EVENTS_PACKAGE_STATUS =
 export type {
   RequesterKindV0,
   RequesterPlatformV0,
+  RequesterPurposeV0,
   ResponsePathV0,
   ResponseSourceV0,
   ResponseCoverageV0,

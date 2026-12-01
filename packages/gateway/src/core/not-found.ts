@@ -70,16 +70,18 @@ export function markdownNotFoundResponse(
   options: GatewayNotFound,
   requestUrl: URL,
   status: 404 | 410 = 404,
+  cacheOptions?: { privateNoStore?: boolean },
 ): Response {
-  return new Response(markdownNotFoundBody(options, requestUrl), {
-    status,
-    headers: {
-      'content-type': 'text/markdown; charset=utf-8',
-      vary: 'Accept',
-      'x-robots-tag': 'noindex',
-      'x-rebilder-path': 'not-found',
-    },
-  })
+  const headers: Record<string, string> = {
+    'content-type': 'text/markdown; charset=utf-8',
+    vary: 'Accept',
+    'x-robots-tag': 'noindex',
+    'x-rebilder-path': 'not-found',
+  }
+  if (cacheOptions?.privateNoStore === true) {
+    headers['cache-control'] = 'private, no-store'
+  }
+  return new Response(markdownNotFoundBody(options, requestUrl), { status, headers })
 }
 
 /**
@@ -99,8 +101,11 @@ export function withMarkdownNotFound(
   if (options === undefined) return response
   if (response.status !== 404 && response.status !== 410) return response
   try {
-    if (classifyRequest(request).path !== 'markdown') return response
-    const replacement = markdownNotFoundResponse(options, new URL(request.url), response.status)
+    const decision = classifyRequest(request)
+    if (decision.path !== 'markdown') return response
+    const replacement = markdownNotFoundResponse(options, new URL(request.url), response.status, {
+      privateNoStore: !decision.detection.acceptsMarkdown,
+    })
     // The site's HTML error page is not sent; release its body.
     response.body?.cancel().catch(() => {})
     return replacement

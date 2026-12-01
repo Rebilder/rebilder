@@ -85,6 +85,18 @@ export interface ToWebRequestOptions {
    * a synthetic request). Default: 'localhost'. Real traffic always has one.
    */
   fallbackHost?: string
+  /**
+   * Whether to honour `x-forwarded-proto` from a trusted reverse proxy.
+   * Default: `false` (ignore `x-forwarded-proto` so clients cannot spoof scheme).
+   */
+  trustProxy?: boolean
+}
+
+function parseAllowedProtocol(value: string | undefined): 'http' | 'https' | undefined {
+  if (value === undefined) return undefined
+  const lower = value.trim().toLowerCase()
+  if (lower === 'http' || lower === 'https') return lower
+  return undefined
 }
 
 /**
@@ -104,8 +116,10 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
  *
  * - URL: `originalUrl` preferred over `url` (Express rewrites `url` under
  *   mounted routers; sources must see the real path), host from the Host
- *   header, protocol from `x-forwarded-proto` (first value) →
- *   `req.protocol` → `socket.encrypted`.
+ *   header, protocol from `x-forwarded-proto` (only when `trustProxy: true`) →
+ *   `req.protocol` → `socket.encrypted`. Leading duplicate slashes on `path`
+ *   are rejected and the resolved URL's origin is asserted against
+ *   `${protocol}://${host}` so path/host smuggling cannot redirect origin.
  * - Headers: every defined Node header is appended; repeated (array) headers
  *   are appended per value, which the Headers class combines per the HTTP
  *   spec — classification sees the same header text either way.
@@ -118,11 +132,48 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
  */
 export function toWebRequest(nodeReq: NodeRequestLike, options: ToWebRequestOptions = {}): Request {
   const host = firstHeaderValue(nodeReq.headers['host']) ?? options.fallbackHost ?? 'localhost'
-  const protocol =
-    firstHeaderValue(nodeReq.headers['x-forwarded-proto']) ??
-    nodeReq.protocol ??
-    (nodeReq.socket?.encrypted === true ? 'https' : 'http')
+
+  let protocol: 'http' | 'https'
+  const rawForwardedProto =
+    options.trustProxy === true ? firstHeaderValue(nodeReq.headers['x-forwarded-proto']) : undefined
+  if (rawForwardedProto !== undefined) {
+    const parsed = parseAllowedProtocol(rawForwardedProto)
+    if (parsed === undefined) {
+      throw new TypeError(`Unsupported x-forwarded-proto: ${rawForwardedProto}`)
+    }
+    protocol = parsed
+  } else if (nodeReq.protocol !== undefined) {
+    const parsed = parseAllowedProtocol(nodeReq.protocol)
+    if (parsed === undefined) {
+      throw new TypeError(`Unsupported request protocol: ${nodeReq.protocol}`)
+    }
+    protocol = parsed
+  } else {
+    protocol = nodeReq.socket?.encrypted === true ? 'https' : 'http'
+  }
+
+  // Validate `${protocol}://${host}` has no embedded credentials, path, query, or fragment.
+  const baseUrl = new URL(`${protocol}://${host}`)
+  if (
+    baseUrl.protocol !== `${protocol}:` ||
+    baseUrl.username !== '' ||
+    baseUrl.password !== '' ||
+    baseUrl.pathname !== '/' ||
+    baseUrl.search !== '' ||
+    baseUrl.hash !== ''
+  ) {
+    throw new TypeError('Malformed Host header')
+  }
+
   const path = nodeReq.originalUrl ?? nodeReq.url ?? '/'
+  if (!path.startsWith('/') || /^\/[\/\\]/.test(path)) {
+    throw new TypeError('Malformed request path')
+  }
+
+  const resolved = new URL(path, baseUrl.origin)
+  if (resolved.origin !== baseUrl.origin) {
+    throw new TypeError('Resolved request origin mismatch')
+  }
 
   const headers = new Headers()
   for (const [name, value] of Object.entries(nodeReq.headers)) {
@@ -134,7 +185,7 @@ export function toWebRequest(nodeReq: NodeRequestLike, options: ToWebRequestOpti
     }
   }
 
-  return new Request(new URL(path, `${protocol}://${host}`), {
+  return new Request(resolved, {
     method: nodeReq.method ?? 'GET',
     headers,
   })
@@ -143,23 +194,40 @@ export function toWebRequest(nodeReq: NodeRequestLike, options: ToWebRequestOpti
 /**
  * Build Connect-style middleware: `(req, res, next) => void`.
  *
+ * - Malformed request headers or URL (`toWebRequest` throws): 400 Bad Request;
+ *   `next()` is NOT called, so malformed headers cannot bypass `config.access`.
  * - Markdown path (agent + matching source): status/headers copied from the
  *   core response (`text/markdown; charset=utf-8`, `Vary: Accept`,
  *   `X-Rebilder-Path: markdown`), body buffered and written via `res.end()`.
  *   `next()` is NOT called — the gateway answered.
  * - Pass-through (`handleRequest` → null): `next()` — humans, crawlers,
  *   unmatched URLs, throwing sources; the merchant's pipeline runs untouched.
- * - Any error in the adapter itself: `next()` — never crash the merchant's
- *   server, never leave the request hanging. (If the error strikes after the
- *   response started being written, `next()` is NOT called — a double
- *   response would be its own bug; the write path below is plain assignment
- *   + `end`, so that window is effectively empty.)
+ * - Unexpected error after request parsing: `next()` — never crash the
+ *   merchant's server, never leave the request hanging.
  */
-export function createGatewayMiddleware(config: GatewayConfig): NodeGatewayMiddleware {
+export function createGatewayMiddleware(
+  config: GatewayConfig,
+  options: ToWebRequestOptions = {},
+): NodeGatewayMiddleware {
   return (req, res, next) => {
+    let webRequest: Request
+    try {
+      webRequest = toWebRequest(req, options)
+    } catch {
+      res.statusCode = 400
+      res.setHeader('content-type', 'application/json; charset=utf-8')
+      res.setHeader('cache-control', 'no-store')
+      res.end(
+        JSON.stringify({
+          error: 'bad_request',
+          message: 'Invalid request headers or URL.',
+        }),
+      )
+      return
+    }
+
     let writing = false
     void (async () => {
-      const webRequest = toWebRequest(req)
       const response = await handleRequest(webRequest, config)
       if (response === null) {
         // The HTML half of a negotiated URL has to declare the negotiation too
@@ -168,7 +236,7 @@ export function createGatewayMiddleware(config: GatewayConfig): NodeGatewayMiddl
         // handler never has to know — which is the point, because the version
         // of this that lived in the README as a rule got ignored.
         const passthrough = new Headers()
-        applyNegotiationHeaders(passthrough, config, new URL(webRequest.url))
+        applyNegotiationHeaders(passthrough, config, new URL(webRequest.url), webRequest)
         passthrough.forEach((value, name) => {
           res.setHeader(name, value)
         })

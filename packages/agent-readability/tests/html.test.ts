@@ -174,6 +174,17 @@ describe('raw text and RCDATA', () => {
     const doc = tokenizeHtml('<p>a</p><script>never closed')
     expect(countedText(doc)).toBe('a')
   })
+
+  it('tokenizes thousands of raw-text tags in linear time without quadratic slowdown', () => {
+    const count = 15_000
+    const html = '<style></style>'.repeat(count) + '<p>visible</p>'
+    const started = performance.now()
+    const doc = tokenizeHtml(html)
+    const elapsedMs = performance.now() - started
+    expect(doc.elements.filter((e) => e.tag === 'style')).toHaveLength(count)
+    expect(countedText(doc)).toBe('visible')
+    expect(elapsedMs).toBeLessThan(1500)
+  })
 })
 
 describe('meta and link extraction', () => {

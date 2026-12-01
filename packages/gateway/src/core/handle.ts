@@ -33,6 +33,7 @@ import {
   stripVerificationHeaders,
   verifyProtocolRequest,
 } from './verification'
+import type { VerificationResult } from '@rebilder/agent-detect'
 import type { CompatibilityProfile } from '@rebilder/render-md'
 import type { GatewayConfig } from './types'
 
@@ -101,13 +102,24 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // that still paid for the work it refused to serve is a denial that makes an
   // abusive client cheaper to serve, not more expensive.
   //
+  // When both verification and access control are configured, Web Bot Auth
+  // verification runs BEFORE `evaluateAccess` so platform-named allow/deny/limit
+  // rules see the real cryptographic `detection.verified` and `detection.platform`
+  // state. The result is reused on the protocol path so Ed25519 verification is
+  // never computed twice for one request.
+  //
   // `evaluateAccess` returns "allowed" for humans and crawlers unconditionally,
   // so a policy can never deindex the merchant's site (consistent source content).
   //
   // The event is emitted for a denial exactly as for anything else — a
   // merchant who cannot see what their policy turned away cannot tell a working
   // policy from one that is blocking their best traffic.
+  let verificationResult: VerificationResult | undefined
   if (config.access !== undefined) {
+    if (config.verification !== undefined && detection.kind !== 'crawler') {
+      verificationResult = await verifyProtocolRequest(req, config.verification)
+      detection = applyVerification(detection, verificationResult)
+    }
     const runtime = accessRuntimeFor(config)
     const verdict = evaluateAccess(runtime.policy(), detection, runtime.limiter, Date.now(), {
       protocolRoute: decision.path === 'protocol',
@@ -119,7 +131,8 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   }
 
   if (decision.path === 'protocol') {
-    // Protocol route (/.well-known/ucp, /mcp, /acp). When the merchant wired
+    // Protocol route (/.well-known/ucp, /.well-known/agent-card.json, /mcp,
+    // /acp, /a2a). When the merchant wired
     // a protocol handler (config.protocols — typically @rebilder/protocols'
     // createProtocolHandler), serve its response; a throw is contained to a
     // pass-through (a protocol bug never breaks the site). Without a handler
@@ -136,16 +149,24 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
         // is NOT, we still strip any client-sent value so a merchant handler
         // that trusts the header cannot be spoofed by a request that simply
         // sets it. Either path, the client's value never reaches the handler.
-        let downstream = stripVerificationHeaders(req)
-        if (config.verification !== undefined) {
+        let downstream: Request
+        if (config.verification === undefined) {
+          downstream = stripVerificationHeaders(req)
+        } else {
           // Web Bot Auth verification (Phase 3): pure crypto over the
           // injected key registry — no network. The verdict rides to the
           // handler on a cloned request ('x-rebilder-agent-verified',
           // overwriting any client-sent value) and onto the event
           // (requester.verified). The hook runs either way: read endpoints
           // stay open; transactional gating is the handler's job.
-          const result = await verifyProtocolRequest(req, config.verification)
-          detection = applyVerification(detection, result)
+          const result =
+            verificationResult ?? (await verifyProtocolRequest(req, config.verification))
+          if (verificationResult === undefined) {
+            detection = applyVerification(detection, result)
+          }
+          // Stamp straight from the original request. Stripping first would
+          // rebuild the request once already, which consumes a POST body, and
+          // the second rebuild here would then throw on the used body.
           downstream = stampVerification(req, result)
         }
         response = await config.protocols(downstream)
@@ -216,7 +237,9 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
     // the same one: the request is still an Agent Miss, and Console numbers
     // must not move because the 404 body changed format (core/not-found.ts).
     if (config.notFound !== undefined && isMissingPage(config, new URL(req.url))) {
-      return markdownNotFoundResponse(config.notFound, new URL(req.url))
+      return markdownNotFoundResponse(config.notFound, new URL(req.url), 404, {
+        privateNoStore: !detection.acceptsMarkdown,
+      })
     }
     return null
   }
@@ -226,7 +249,9 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // markdown at the page's own address, which is the whole content-negotiation
   // premise. (The dedicated markdown route is the case where they differ, and
   // it renders its own response.)
-  return markdownResponse(resolution.markdown, new URL(req.url).href, resolution.profile)
+  return markdownResponse(resolution.markdown, new URL(req.url).href, resolution.profile, {
+    privateNoStore: !detection.acceptsMarkdown,
+  })
 }
 
 /**

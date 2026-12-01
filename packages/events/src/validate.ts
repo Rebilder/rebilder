@@ -12,6 +12,14 @@ import type { RebilderEventV0 } from './types'
 export const EVENTS_SCHEMA_VERSION = 'v0'
 
 const REQUESTER_KINDS = ['agent', 'human', 'protocol', 'crawler'] as const
+const REQUESTER_PURPOSES = [
+  'training',
+  'search',
+  'user',
+  'coding-agent',
+  'crawler',
+  'unknown',
+] as const
 const RESPONSE_PATHS = ['markdown', 'html-variant', 'protocol', 'denied'] as const
 /**
  * ResponseCoverageV0 — a CLOSED set (unlike `response.source`, which is open
@@ -53,6 +61,15 @@ function firstProblem(value: unknown): string | null {
   }
   if (requester['platform'] !== undefined && typeof requester['platform'] !== 'string') {
     return `'requester.platform' must be a string when present, got ${describe(requester['platform'])}`
+  }
+  if (requester['token'] !== undefined && typeof requester['token'] !== 'string') {
+    return `'requester.token' must be a string when present, got ${describe(requester['token'])}`
+  }
+  if (
+    requester['purpose'] !== undefined &&
+    !(REQUESTER_PURPOSES as readonly unknown[]).includes(requester['purpose'])
+  ) {
+    return `'requester.purpose' must be one of ${REQUESTER_PURPOSES.map((p) => `'${p}'`).join(' | ')} when present, got ${JSON.stringify(requester['purpose'])}`
   }
   if (requester['verified'] === undefined) return `missing required field 'requester.verified'`
   if (typeof requester['verified'] !== 'boolean') {
@@ -115,6 +132,15 @@ function firstProblem(value: unknown): string | null {
     !(RESPONSE_COVERAGES as readonly unknown[]).includes(response['coverage'])
   ) {
     return `'response.coverage' must be one of ${RESPONSE_COVERAGES.map((c) => `'${c}'`).join(' | ')} when present, got ${JSON.stringify(response['coverage'])}`
+  }
+  // ADDITIVE v0.9 — optional HTTP status code (integer 100..599).
+  if (
+    response['status'] !== undefined &&
+    (!Number.isInteger(response['status']) ||
+      (response['status'] as number) < 100 ||
+      (response['status'] as number) > 599)
+  ) {
+    return `'response.status' must be an integer between 100 and 599 when present, got ${describe(response['status'])}`
   }
 
   // outcome (optional; all fields optional — joined async in the warehouse)

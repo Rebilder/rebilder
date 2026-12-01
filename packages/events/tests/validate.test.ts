@@ -349,3 +349,43 @@ describe('compatibility metadata', () => {
     expect(validateEventV0({ ...minimalEvent(), response: { ...minimalEvent().response, ...patch } })).toBe(false)
   })
 })
+
+describe('validateEventV0 — requester.token / requester.purpose / response.status (additive v0.9)', () => {
+  it('accepts all valid requester.purpose values and requester.token', () => {
+    for (const purpose of ['training', 'search', 'user', 'coding-agent', 'crawler', 'unknown'] as const) {
+      const event = minimalEvent()
+      event.requester.token = 'OAI-SearchBot'
+      event.requester.purpose = purpose
+      expect(validateEventV0(event)).toBe(true)
+    }
+  })
+
+  it('accepts integer response.status values from 100 to 599', () => {
+    for (const status of [100, 200, 304, 402, 403, 404, 429, 500, 599]) {
+      const event = minimalEvent()
+      event.response.status = status
+      expect(validateEventV0(event)).toBe(true)
+    }
+  })
+
+  it.each([
+    ['requester.token = 42', mutate((e) => ((e['requester'] as Record<string, unknown>)['token'] = 42))],
+    ['requester.token = null', mutate((e) => ((e['requester'] as Record<string, unknown>)['token'] = null))],
+    ['requester.purpose = "bot"', mutate((e) => ((e['requester'] as Record<string, unknown>)['purpose'] = 'bot'))],
+    ['requester.purpose = 1', mutate((e) => ((e['requester'] as Record<string, unknown>)['purpose'] = 1))],
+    ['response.status = 99', mutate((e) => ((e['response'] as Record<string, unknown>)['status'] = 99))],
+    ['response.status = 600', mutate((e) => ((e['response'] as Record<string, unknown>)['status'] = 600))],
+    ['response.status = 200.5', mutate((e) => ((e['response'] as Record<string, unknown>)['status'] = 200.5))],
+    ['response.status = "200"', mutate((e) => ((e['response'] as Record<string, unknown>)['status'] = '200'))],
+    ['response.status = NaN', mutate((e) => ((e['response'] as Record<string, unknown>)['status'] = Number.NaN))],
+  ])('rejects invalid %s', (_label, value) => {
+    expect(validateEventV0(value)).toBe(false)
+  })
+
+  it('names response.status and requester.purpose in assertEventV0 errors', () => {
+    const badStatus = mutate((e) => ((e['response'] as Record<string, unknown>)['status'] = 999))
+    expect(() => assertEventV0(badStatus)).toThrow(/response\.status/)
+    const badPurpose = mutate((e) => ((e['requester'] as Record<string, unknown>)['purpose'] = 'scrape'))
+    expect(() => assertEventV0(badPurpose)).toThrow(/requester\.purpose/)
+  })
+})

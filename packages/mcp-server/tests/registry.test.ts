@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { INDEX_BASE_URL_ENV } from '../src/index-client'
+import { API_KEY_ENV, INDEX_BASE_URL_ENV } from '../src/index-client'
 import { MAX_PROBE_BUDGET, MIN_PROBE_BUDGET, PROBE_BUDGET_ENV } from '../src/scanner'
 import { ARS_LABEL, LATEST_PROTOCOL_VERSION } from '../src/version'
 
@@ -77,11 +77,12 @@ describe('server.json', () => {
     expect(server.websiteUrl).toMatch(/^https:\/\//)
   })
 
-  it('declares only the environment variables the binary reads, none of them secret', () => {
-    const names = (server.packages[0]?.environmentVariables ?? []).map((variable) => variable.name)
-    expect(names.sort()).toEqual([INDEX_BASE_URL_ENV, PROBE_BUDGET_ENV].sort())
-    for (const variable of server.packages[0]?.environmentVariables ?? []) {
-      expect(variable.isSecret ?? false).toBe(false)
+  it('declares only the environment variables the binary reads, marking only REBILDER_API_KEY secret', () => {
+    const vars = server.packages[0]?.environmentVariables ?? []
+    const names = vars.map((variable) => variable.name)
+    expect(names.sort()).toEqual([API_KEY_ENV, INDEX_BASE_URL_ENV, PROBE_BUDGET_ENV].sort())
+    for (const variable of vars) {
+      expect(variable.isSecret ?? false).toBe(variable.name === API_KEY_ENV)
     }
   })
 

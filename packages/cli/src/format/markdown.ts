@@ -16,6 +16,7 @@ import { nextSteps } from '../next-steps'
 import type { ArsResult } from '@rebilder/agent-readability'
 import { ARS_NOTICE_LINES } from '../disclosure'
 import { LINKED_PARITY_NOTE, markdownCopyOf } from '../markdown-copy'
+import type { DocsCheckPayload, DocsFinding } from '../docs-check'
 import type { DiffPayload, Payload } from '../payload'
 import { outcomeSummary, statusOf, type UrlReport } from '../report'
 import {
@@ -31,6 +32,8 @@ export function renderMarkdown(payload: Payload, ctx: FormatContext): string {
   switch (payload.command) {
     case 'check':
       return payload.reports.map((report) => checkSection(report)).join('\n---\n\n') + notice()
+    case 'docs-check':
+      return docsCheckSection(payload.docsCheck)
     case 'diff':
       return diffSection(payload.diff) + notice()
     case 'init':
@@ -124,6 +127,50 @@ function policyLine(result: ArsResult): string {
 
 function identityLine(result: ArsResult): string {
   return `ARS ${result.specVersion} · ruleset \`${shortHash(result.rulesetHash)}\` · corpus \`${shortHash(result.corpusHash)}\` · evidence \`${shortHash(result.evidenceHash)}\` · vantage ${result.vantage}`
+}
+
+function docsCheckSection(payload: DocsCheckPayload): string {
+  const out: string[] = [`## ${escapeCell(payload.url)} — docs check`, '']
+  if (payload.kind === 'rejected') {
+    out.push(`**REJECTED** — ${payload.rejection}: ${payload.detail}`, '')
+    return out.join('\n')
+  }
+  if (payload.probeStatus !== 'ok') {
+    const label = payload.probeStatus === 'policy' ? 'BLOCKED BY POLICY' : 'UNREACHABLE'
+    out.push(`**${label}** — ${payload.probeDetail ?? ''}`, '')
+    return out.join('\n')
+  }
+
+  const { report } = payload
+  const verdict = report.verdict === 'can-follow' ? 'Can follow' : 'Likely stuck'
+  out.push(
+    `**${verdict}** · ${report.blocking.length} blocking · ${report.shouldFix.length} should-fix · ${report.passed.length} passed`,
+    '',
+    '| Check | Value |',
+    '| --- | --- |',
+    `| Analyzed source | \`${report.analyzedSource}\` |`,
+    `| Markdown | \`${report.fetch.markdown}\` |`,
+    `| Server HTML code blocks | ${report.fetch.serverHtmlCodeBlocks} |`,
+    `| /llms.txt | \`${report.fetch.llmsTxt}\` |`,
+    '',
+  )
+
+  const renderGroup = (title: string, items: readonly DocsFinding[]): void => {
+    if (items.length === 0) return
+    out.push(`### ${title}`, '')
+    for (const item of items) {
+      out.push(`- **${escapeCell(item.title)}** (\`${item.id}\`) — ${item.detail}`)
+      if (item.fix !== null) out.push(`  - Fix: ${item.fix}`)
+    }
+    out.push('')
+  }
+
+  renderGroup('Blocking', report.blocking)
+  renderGroup('Should fix', report.shouldFix)
+  renderGroup('Passed', report.passed)
+
+  out.push(`> ${report.scope}`, '')
+  return out.join('\n')
 }
 
 function diffSection(diff: DiffPayload): string {

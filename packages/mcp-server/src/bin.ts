@@ -20,7 +20,7 @@ import { createDependencies } from './deps'
 import { createServer } from './server'
 import { serveStdio } from './stdio'
 import { PROBE_BUDGET_ENV } from './scanner'
-import { INDEX_BASE_URL_ENV } from './index-client'
+import { API_KEY_ENV, INDEX_BASE_URL_ENV } from './index-client'
 import { SERVER_NAME, SERVER_VERSION } from './version'
 import { TOOLS } from './tools/index'
 
@@ -39,11 +39,13 @@ Tools: ${TOOLS.map((tool) => tool.name).join(', ')}
 Environment:
   ${PROBE_BUDGET_ENV}   requests per session before the politeness limiter
                                  refuses (default 20, min 5, max 500)
-  ${INDEX_BASE_URL_ENV}            public index base URL (https only; ours by default)
+  ${INDEX_BASE_URL_ENV}            Rebilder API base URL (https only; ours by default)
+  ${API_KEY_ENV}            optional store API key for list_site_fixes and
+                                 verify_fix (unset keeps local operation credential-free)
 
-Zero telemetry. Scans run on this machine and are never uploaded. The only
-network call this binary makes to Rebilder is the get_index_entry lookup, which
-sends nothing but the domain you name.
+Zero telemetry for local scans. Scans run on this machine and are never
+uploaded. get_index_entry reads the public index by domain only; list_site_fixes
+and verify_fix send authenticated requests only when ${API_KEY_ENV} is set.
 `
 
 async function main(): Promise<void> {

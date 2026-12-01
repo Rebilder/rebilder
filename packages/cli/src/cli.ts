@@ -24,6 +24,7 @@ import { runBadge } from './commands/badge'
 import { runCheck } from './commands/check'
 import { runDiff } from './commands/diff'
 import { runInit } from './commands/init'
+import { exitCodeForDocsCheck, runDocsCheck } from './docs-check'
 import { EXIT, UsageError, worstExit, type ExitCode } from './exit'
 import { render, type FormatContext } from './format'
 import { helpText } from './help'
@@ -33,7 +34,7 @@ import type { CliRuntime, ProbeRunner } from './runtime'
 import { detectCapabilities } from './term'
 
 /** Kept in step with package.json by a test, so a stale constant cannot ship. */
-export const CLI_VERSION = '0.5.0'
+export const CLI_VERSION = '0.6.0'
 
 export async function runCli(argv: readonly string[], runtime: CliRuntime): Promise<ExitCode> {
   const caps = detectCapabilities({
@@ -95,6 +96,14 @@ async function execute(command: Command, runtime: CliRuntime): Promise<Executed>
       return {
         payload: { command: 'check', reports, failOn: command.failOn },
         exitCode: worstExit(reports.map((report) => exitCodeFor(report, command.failOn))),
+      }
+    }
+    case 'docs-check': {
+      const probe = await buildProbe(runtime, 1, command)
+      const docsCheck = await runDocsCheck(command, probe, runtime.now())
+      return {
+        payload: { command: 'docs-check', docsCheck },
+        exitCode: exitCodeForDocsCheck(docsCheck),
       }
     }
     case 'diff': {

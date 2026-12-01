@@ -347,7 +347,7 @@ import { createShopifyAppProxyHandler } from '@rebilder/gateway/shopify'
 import { gatewayConfig } from './gateway-config'
 
 export const loader = createShopifyAppProxyHandler(gatewayConfig, {
-  sharedSecret: process.env.SHOPIFY_API_SECRET ?? '',
+  sharedSecret: process.env.SHOPIFY_APP_SECRET ?? '',
 })
 `,
     [

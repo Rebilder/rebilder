@@ -66,8 +66,9 @@ function mockResponse(): MockResponse {
 function run(
   config: GatewayConfig,
   req: NodeRequestLike,
+  options?: { fallbackHost?: string; trustProxy?: boolean },
 ): Promise<{ res: MockResponse; nextCalls: number }> {
-  const middleware = createGatewayMiddleware(config)
+  const middleware = createGatewayMiddleware(config, options)
   const res = mockResponse()
   return new Promise((resolve) => {
     let nextCalls = 0
@@ -89,11 +90,48 @@ function config(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
 }
 
 describe('toWebRequest', () => {
-  it('builds the URL from headers.host + x-forwarded-proto + url', () => {
-    const req = toWebRequest(nodeRequest(`${PDP_PATH}?variant=v-10`, CLAUDE_CODE_HEADERS))
+  it('builds the URL from headers.host + x-forwarded-proto + url when trustProxy is true', () => {
+    const req = toWebRequest(nodeRequest(`${PDP_PATH}?variant=v-10`, CLAUDE_CODE_HEADERS), {
+      trustProxy: true,
+    })
     expect(req.url).toBe(`${STORE_ORIGIN}${PDP_PATH}?variant=v-10`)
     expect(req.method).toBe('GET')
     expect(req.headers.get('user-agent')).toBe(CLAUDE_CODE_HEADERS['user-agent']!)
+  })
+
+  it('ignores x-forwarded-proto unless trustProxy: true is explicitly enabled', () => {
+    const untrusted = toWebRequest(nodeRequest(PDP_PATH, CLAUDE_CODE_HEADERS))
+    expect(new URL(untrusted.url).protocol).toBe('http:')
+
+    const trusted = toWebRequest(nodeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), { trustProxy: true })
+    expect(new URL(trusted.url).protocol).toBe('https:')
+  })
+
+  it('rejects non-http(s) protocols in x-forwarded-proto and req.protocol', () => {
+    expect(() =>
+      toWebRequest(
+        { url: '/', headers: { host: STORE_HOST, 'x-forwarded-proto': 'javascript' } },
+        { trustProxy: true },
+      ),
+    ).toThrow()
+    expect(() =>
+      toWebRequest({ url: '/', headers: { host: STORE_HOST }, protocol: 'file' }),
+    ).toThrow()
+  })
+
+  it('rejects protocol-relative paths and origin smuggling', () => {
+    expect(() =>
+      toWebRequest({ url: '//evil.example/products/x', headers: { host: STORE_HOST } }),
+    ).toThrow()
+    expect(() =>
+      toWebRequest({ url: '/\\evil.example/products/x', headers: { host: STORE_HOST } }),
+    ).toThrow()
+    expect(() =>
+      toWebRequest({ url: 'https://evil.example/products/x', headers: { host: STORE_HOST } }),
+    ).toThrow()
+    expect(() =>
+      toWebRequest({ url: '/ok', headers: { host: 'user:pass@evil.example' } }),
+    ).toThrow()
   })
 
   it('prefers originalUrl over url (Express router rewrites url)', () => {
@@ -124,17 +162,23 @@ describe('toWebRequest', () => {
     expect(new URL(plain.url).protocol).toBe('http:')
   })
 
-  it('takes the FIRST x-forwarded-proto value from a proxy chain (list or array)', () => {
-    const listed = toWebRequest({
-      url: '/',
-      headers: { host: STORE_HOST, 'x-forwarded-proto': 'https, http' },
-    })
+  it('takes the FIRST x-forwarded-proto value from a proxy chain (list or array) when trustProxy is true', () => {
+    const listed = toWebRequest(
+      {
+        url: '/',
+        headers: { host: STORE_HOST, 'x-forwarded-proto': 'https, http' },
+      },
+      { trustProxy: true },
+    )
     expect(new URL(listed.url).protocol).toBe('https:')
 
-    const arrayed = toWebRequest({
-      url: '/',
-      headers: { host: STORE_HOST, 'x-forwarded-proto': ['https', 'http'] },
-    })
+    const arrayed = toWebRequest(
+      {
+        url: '/',
+        headers: { host: STORE_HOST, 'x-forwarded-proto': ['https', 'http'] },
+      },
+      { trustProxy: true },
+    )
     expect(new URL(arrayed.url).protocol).toBe('https:')
   })
 
@@ -187,7 +231,7 @@ describe('createGatewayMiddleware — markdown path', () => {
     expect(res.body).toContain('$89.00')
   })
 
-  it('resolves sources against the https URL derived from x-forwarded-proto', async () => {
+  it('resolves sources against the https URL derived from x-forwarded-proto when trustProxy is true', async () => {
     const seen: URL[] = []
     const { res } = await run(
       config({
@@ -199,6 +243,7 @@ describe('createGatewayMiddleware — markdown path', () => {
         },
       }),
       nodeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+      { trustProxy: true },
     )
     expect(res.statusCode).toBe(200)
     expect(seen).toHaveLength(1)
@@ -242,13 +287,14 @@ describe('createGatewayMiddleware — pass-through and containment', () => {
     expect(res.headers['link']).toBeUndefined()
   })
 
-  it('calls next() for Googlebot even when it asks for markdown (consistent source content)', async () => {
+  it('calls next() for Googlebot even when it asks for markdown and marks response private, no-store', async () => {
     const { nextCalls, res } = await run(
       config(),
       nodeRequest(PDP_PATH, GOOGLEBOT_MARKDOWN_ACCEPT_HEADERS),
     )
     expect(nextCalls).toBe(1)
     expect(res.ended).toBe(false)
+    expect(res.headers['cache-control']).toBe('private, no-store')
   })
 
   it('calls next() for an agent URL no source matches', async () => {
@@ -271,14 +317,25 @@ describe('createGatewayMiddleware — pass-through and containment', () => {
     expect(res.ended).toBe(false)
   })
 
-  it('calls next() when the request itself is unbuildable (malformed Host header)', async () => {
-    // 'exa mple.com' makes `new URL()` throw inside toWebRequest — the
-    // containment path, not handleRequest's. Never crash the merchant server.
-    const { nextCalls, res } = await run(
-      config(),
+  it('returns 400 Bad Request (never calls next) on malformed Host or URL so config.access cannot be bypassed', async () => {
+    const denyConfig = config({
+      access: { default: 'deny', rules: [{ subject: '*', action: 'deny' }] },
+    })
+
+    const badHost = await run(
+      denyConfig,
       nodeRequest(PDP_PATH, { ...CLAUDE_CODE_HEADERS, host: 'exa mple.com' }),
     )
-    expect(nextCalls).toBe(1)
-    expect(res.ended).toBe(false)
+    expect(badHost.nextCalls).toBe(0)
+    expect(badHost.res.ended).toBe(true)
+    expect(badHost.res.statusCode).toBe(400)
+
+    const protocolRelative = await run(
+      denyConfig,
+      nodeRequest('//evil.example/products/x', CLAUDE_CODE_HEADERS),
+    )
+    expect(protocolRelative.nextCalls).toBe(0)
+    expect(protocolRelative.res.ended).toBe(true)
+    expect(protocolRelative.res.statusCode).toBe(400)
   })
 })

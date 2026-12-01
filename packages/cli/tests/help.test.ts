@@ -68,7 +68,7 @@ describe('--help', () => {
   })
 
   it('has a topic for every command, and each documents --format', () => {
-    for (const topic of ['check', 'diff', 'init', 'badge'] as const) {
+    for (const topic of ['check', 'docs-check', 'diff', 'init', 'badge'] as const) {
       const text = helpText(topic)
       expect(text.startsWith(`rebilder ${topic}`)).toBe(true)
       expect(text).toContain('--format')

@@ -52,18 +52,65 @@ export interface LlmsTxtOptions {
   sections?: LlmsTxtSection[]
 }
 
-function renderLink(link: LlmsTxtLink): string {
-  const base = `- [${link.title}](${link.url})`
-  return link.note === undefined ? base : `${base}: ${link.note}`
+const ALLOWED_LINK_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:'])
+const SCHEME_PREFIX_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*:)/
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/
+
+function sanitizeSingleLine(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ')
+}
+
+function sanitizeLinkTitle(title: string): string {
+  return sanitizeSingleLine(title).replace(/[[\]]/g, (c) => `\\${c}`)
 }
 
 /**
- * Render one `## title` section; a section with no links renders nothing.
+ * Allowlist safe link targets (`http:`, `https:`, `mailto:`, `tel:`, or a safe
+ * relative path) and percent-encode characters that break markdown link syntax
+ * (`(`, `)`, `<`, `>`, whitespace). Returns null for disallowed or control-char
+ * URLs so dangerous links are never emitted.
+ */
+function sanitizeLinkUrl(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (trimmed === '' || CONTROL_CHARS_RE.test(trimmed)) return null
+
+  const schemeMatch = SCHEME_PREFIX_RE.exec(trimmed)
+  if (schemeMatch !== null) {
+    const scheme = schemeMatch[1]!.toLowerCase()
+    if (!ALLOWED_LINK_SCHEMES.has(scheme)) return null
+  } else {
+    // Reject protocol-relative URLs (`//evil.example`) and any colon before the
+    // first path/query/fragment delimiter (e.g. obfuscated schemes).
+    if (trimmed.startsWith('//')) return null
+    const firstDelim = trimmed.search(/[/?#]/)
+    const head = firstDelim === -1 ? trimmed : trimmed.slice(0, firstDelim)
+    if (head.includes(':')) return null
+  }
+
+  return trimmed.replace(/[()<>\s]/g, (ch) =>
+    `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`,
+  )
+}
+
+function renderLink(link: LlmsTxtLink): string | null {
+  const safeUrl = sanitizeLinkUrl(link.url)
+  if (safeUrl === null) return null
+  const safeTitle = sanitizeLinkTitle(link.title)
+  const base = `- [${safeTitle}](${safeUrl})`
+  if (link.note === undefined) return base
+  return `${base}: ${sanitizeSingleLine(link.note)}`
+}
+
+/**
+ * Render one `## title` section; a section with no valid links renders nothing.
  * Package-internal; sitemap.md renders its sections the same way.
  */
 export function renderSection(section: LlmsTxtSection): string[] {
-  if (section.links.length === 0) return []
-  return ['', `## ${section.title}`, '', ...section.links.map(renderLink)]
+  const renderedLinks = section.links
+    .map(renderLink)
+    .filter((line): line is string => line !== null)
+  if (renderedLinks.length === 0) return []
+  return ['', `## ${sanitizeSingleLine(section.title)}`, '', ...renderedLinks]
 }
 
 /**

@@ -106,6 +106,8 @@ curl -I https://your-site.example/services/bike-fitting
 
 The first returns markdown with your facts at the top. The second returns your HTML with `Vary: Accept`, so shared caches keep the two apart. Then run `npx rebilder check <url>` to score the page.
 
+Next.js App Router pages are the exception. Next replaces the page's `Vary` header after the proxy runs, so their HTML arrives without `Accept`. If a CDN or reverse proxy caches your pages, add `Accept` to its cache key. On Vercel the proxy runs before the cache, so agents still get markdown. [Details](https://rebilder.com/docs/adapters/nextjs#cache-headers).
+
 ## How it behaves
 
 - An agent gets markdown when it sends `Accept: text/markdown` or is a recognized AI agent, and a source answers the URL.
@@ -118,6 +120,6 @@ The first returns markdown with your facts at the top. The second returns your H
 
 The full documentation covers the [quickstart](https://rebilder.com/docs/quickstart), [events and reporting](https://rebilder.com/docs/events), [access control](https://rebilder.com/docs/access-control), [llms.txt](https://rebilder.com/docs/llms-txt), the [API reference](https://rebilder.com/docs/reference) and [troubleshooting](https://rebilder.com/docs/troubleshooting).
 
-Protocol endpoints for UCP, ACP and MCP plug in through `config.protocols` ([docs](https://rebilder.com/docs/protocols)). Their adapter package, `@rebilder/protocols`, is not yet published to npm.
+Protocol endpoints for UCP, ACP and MCP plug in through `config.protocols` ([verification docs](https://rebilder.com/docs/classification#verification)). Their adapter package, `@rebilder/protocols`, is not yet published to npm.
 
 Release notes are in `CHANGELOG.md` in this package. Licensed under Apache-2.0. Source, issues and pull requests: [GitHub](https://github.com/rebilder/rebilder/tree/main/packages/gateway).

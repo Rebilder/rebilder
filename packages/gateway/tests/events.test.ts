@@ -97,7 +97,13 @@ describe('event emission — every handled request emits exactly one event', () 
     const event = events[0]!
     expectEventShape(event)
     expect(event.store_id).toBe('store_test')
-    expect(event.requester).toEqual({ kind: 'agent', platform: 'claude-code', verified: false })
+    expect(event.requester).toEqual({
+      kind: 'agent',
+      platform: 'claude-code',
+      token: 'Claude-Code',
+      purpose: 'coding-agent',
+      verified: false,
+    })
     expect(event.request.url).toBe(`${STORE_ORIGIN}${PDP_PATH}`)
     expect(event.request.accept).toBe(CLAUDE_CODE_HEADERS['accept'])
     expect(event.response.path).toBe('markdown')
@@ -166,6 +172,54 @@ describe('event emission — every handled request emits exactly one event', () 
     await handleRequest(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS), config)
     await handleRequest(makeRequest('/mcp', PROTOCOL_CLIENT_HEADERS), config)
     expect(new Set(events.map((e) => e.event_id)).size).toBe(3)
+  })
+
+  it('forwards botToken and botPurpose to requester.token and requester.purpose when present, and omits them when absent', async () => {
+    const { config, events } = collectingConfig()
+
+    // Training bot
+    await handleRequest(
+      makeRequest(PDP_PATH, {
+        accept: 'text/markdown',
+        'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)',
+      }),
+      config,
+    )
+    expect(events[0]!.requester).toEqual({
+      kind: 'agent',
+      platform: 'chatgpt',
+      token: 'GPTBot',
+      purpose: 'training',
+      verified: false,
+    })
+
+    // Search crawler
+    await handleRequest(makeRequest(PDP_PATH, GOOGLEBOT_MARKDOWN_ACCEPT_HEADERS), config)
+    expect(events[1]!.requester).toEqual({
+      kind: 'crawler',
+      platform: 'googlebot',
+      token: 'Googlebot',
+      purpose: 'search',
+      verified: false,
+    })
+
+    // Human request: token and purpose keys must be omitted (not undefined properties)
+    await handleRequest(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS), config)
+    expect(events[2]!.requester).toEqual({ kind: 'human', verified: false })
+    expect('token' in events[2]!.requester).toBe(false)
+    expect('purpose' in events[2]!.requester).toBe(false)
+
+    // Generic Accept: text/markdown agent without known UA: token omitted, purpose is 'unknown'
+    await handleRequest(
+      makeRequest(PDP_PATH, { accept: 'text/markdown', 'user-agent': 'custom-client/1.0' }),
+      config,
+    )
+    expect(events[3]!.requester).toEqual({
+      kind: 'agent',
+      purpose: 'unknown',
+      verified: false,
+    })
+    expect('token' in events[3]!.requester).toBe(false)
   })
 })
 

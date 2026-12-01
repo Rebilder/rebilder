@@ -199,6 +199,10 @@ function classifyIpv6Groups(groups: readonly number[]): IpClassification {
   if (groups.every((x) => x === 0)) return v6('unspecified (::)', true)
   if (allZeroThrough(7) && g(7) === 1) return v6('loopback (::1)', true)
 
+  // IPv4-translated ::ffff:0:0:0/96 (RFC 2765) — reserved, not globally reachable.
+  if (allZeroThrough(4) && g(4) === 0xffff && g(5) === 0) {
+    return v6('IPv4-translated (::ffff:0:0:0/96)', true)
+  }
   // IPv4-mapped ::ffff:a.b.c.d and the deprecated IPv4-compatible ::a.b.c.d.
   if (allZeroThrough(5) && g(5) === 0xffff) {
     const inner = classifyIpv4Octets(embeddedV4(g(6), g(7)))
@@ -210,10 +214,18 @@ function classifyIpv6Groups(groups: readonly number[]): IpClassification {
     const inner = classifyIpv4Octets(embeddedV4(g(6), g(7)))
     return v6(`IPv4-compatible → ${inner.label}`, true)
   }
+  // NAT64 local-use prefix 64:ff9b:1::/48 (RFC 8215).
+  if (g(0) === 0x0064 && g(1) === 0xff9b && g(2) === 0x0001) {
+    return v6('NAT64 local-use (64:ff9b:1::/48)', true)
+  }
   // NAT64 well-known prefix 64:ff9b::/96 — the v4 address rides in the last 32 bits.
   if (g(0) === 0x0064 && g(1) === 0xff9b && g(2) === 0 && g(3) === 0 && g(4) === 0 && g(5) === 0) {
     const inner = classifyIpv4Octets(embeddedV4(g(6), g(7)))
     return v6(`NAT64 64:ff9b::/96 → ${inner.label}`, inner.reserved)
+  }
+  // Teredo tunneling 2001::/32 (RFC 4380).
+  if (g(0) === 0x2001 && g(1) === 0x0000) {
+    return v6('Teredo (2001::/32)', true)
   }
   // 6to4 2002::/16 — the v4 address rides in groups 1 and 2.
   if (g(0) === 0x2002) {
@@ -225,6 +237,7 @@ function classifyIpv6Groups(groups: readonly number[]): IpClassification {
   if (g(0) === 0x2001 && g(1) === 0x0db8) return v6('documentation (2001:db8::/32)', true)
   if ((g(0) & 0xfe00) === 0xfc00) return v6('unique local (fc00::/7)', true)
   if ((g(0) & 0xffc0) === 0xfe80) return v6('link-local (fe80::/10)', true)
+  if ((g(0) & 0xffc0) === 0xfec0) return v6('site-local (fec0::/10)', true)
   if ((g(0) & 0xff00) === 0xff00) return v6('multicast (ff00::/8)', true)
   return v6('public', false)
 }
@@ -296,10 +309,11 @@ export function guardUrl(input: string, policy: UrlGuardPolicy): UrlGuardResult 
     return { ok: false, reason: 'URLs with embedded credentials cannot be fetched.' }
   }
 
-  let hostname = url.hostname.toLowerCase()
-  // A trailing dot is the DNS root and resolves identically; strip it so that
-  // `169.254.169.254.` and `internal.` cannot walk past the suffix checks.
-  if (hostname.endsWith('.') && hostname.length > 1) hostname = hostname.slice(0, -1)
+  // Trailing dots are stripped so `169.254.169.254.` or `db.internal..` cannot walk past suffix checks.
+  const hostname = url.hostname.toLowerCase().replace(/\.+$/, '')
+  if (hostname === '') {
+    return { ok: false, reason: 'That URL has no hostname.' }
+  }
 
   const permissive = allowsPrivateHosts(policy.hostPolicy)
 

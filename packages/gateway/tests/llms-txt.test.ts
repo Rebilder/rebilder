@@ -193,3 +193,44 @@ describe('createLlmsTxtRouteHandler', () => {
     expect(await res.text()).toBe(await generateLlmsTxt(config(), BASE_OPTIONS))
   })
 })
+
+describe('generateLlmsTxt — markdown link sanitization (R-20)', () => {
+  it('escapes brackets and newlines in link titles and notes, encodes parens/angles/spaces in URLs, and drops unsafe schemes', async () => {
+    const txt = await generateLlmsTxt(config({ sources: {} }), {
+      ...BASE_OPTIONS,
+      sections: [
+        {
+          title: 'Guides\n## Injected',
+          links: [
+            {
+              title: 'Click [here]\r\nnow',
+              url: 'https://store.example.com/path/(v1)/<x> a',
+              note: 'line1\nline2',
+            },
+            { title: 'Mail', url: 'mailto:help@store.example.com' },
+            { title: 'Call', url: 'tel:+15551234567' },
+            { title: 'Relative', url: '/pages/faq' },
+            { title: 'XSS', url: 'javascript:alert(1)' },
+            { title: 'Data', url: 'data:text/html,<script>alert(1)</script>' },
+            { title: 'ProtoRel', url: '//evil.example/phish' },
+          ],
+        },
+        {
+          title: 'OnlyBad',
+          links: [{ title: 'Bad', url: 'javascript:void(0)' }],
+        },
+      ],
+    })
+    expect(txt).toContain('## Guides ## Injected')
+    expect(txt).toContain(
+      '- [Click \\[here\\] now](https://store.example.com/path/%28v1%29/%3Cx%3E%20a): line1 line2',
+    )
+    expect(txt).toContain('- [Mail](mailto:help@store.example.com)')
+    expect(txt).toContain('- [Call](tel:+15551234567)')
+    expect(txt).toContain('- [Relative](/pages/faq)')
+    expect(txt).not.toContain('javascript:')
+    expect(txt).not.toContain('data:')
+    expect(txt).not.toContain('evil.example')
+    expect(txt).not.toContain('## OnlyBad')
+  })
+})

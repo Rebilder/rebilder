@@ -62,6 +62,8 @@ const REFERRER_PLATFORMS: readonly (readonly [string, string])[] = [
   ['gemini.google.com', 'gemini'],
   ['bard.google.com', 'gemini'],
   ['copilot.microsoft.com', 'copilot'],
+  // copilot.microsoft.com now redirects here, so referrals arrive from both.
+  ['copilot.com', 'copilot'],
   ['meta.ai', 'meta'],
   ['grok.com', 'grok'],
   ['x.ai', 'grok'],

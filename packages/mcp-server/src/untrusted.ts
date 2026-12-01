@@ -58,15 +58,17 @@ const END = 'END UNTRUSTED CONTENT'
 const NONCE_LENGTH = 16
 const MAX_NONCE_ATTEMPTS = 8
 
-/** C0 controls except tab and newline, plus DEL. Applied last: it also eats
+/** C0 controls except tab and newline, plus DEL and C1 controls. Applied last: it also eats
  *  any ESC byte left behind by the two sequence strippers above it. */
-const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g
 /** CSI sequences — colour, cursor movement, screen clears. */
 const ANSI_CSI = /\u001B\[[0-9;:?]*[ -\/]*[@-~]/g
 /** OSC sequences — window titles, and the hyperlink form that hides a URL. */
 const ANSI_OSC = /\u001B\][^\u0007\u001B]{0,4096}(?:\u0007|\u001B\\)?/g
 /** Bidirectional overrides and isolates: visual reordering without byte changes. */
 const BIDI_CONTROLS = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/g
+/** Zero-width characters and Unicode line/paragraph separators. */
+const INVISIBLE_SEPARATORS = /[\u200B-\u200D\u2028\u2029\uFEFF]/g
 /**
  * Unicode TAG characters (U+E0000–U+E007F): a full invisible ASCII alphabet.
  * Written as the surrogate pair rather than `/[\u{E0000}-\u{E007F}]/u` because
@@ -87,6 +89,7 @@ export function sanitizeUntrustedText(text: string): string {
     .replace(ANSI_OSC, '')
     .replace(CONTROL_CHARS, '')
     .replace(BIDI_CONTROLS, '')
+    .replace(INVISIBLE_SEPARATORS, '')
     .replace(TAG_CHARACTERS, '')
 }
 

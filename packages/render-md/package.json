@@ -1,6 +1,6 @@
 {
   "name": "@rebilder/render-md",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": false,
   "description": "Render product, policy and page data as clean markdown and schema.org JSON-LD for AI agents. Deterministic output, no dependencies.",
   "license": "Apache-2.0",
@@ -68,6 +68,6 @@
     "tsup": "^8.5.0",
     "typescript": "^5.6.0",
     "typescript-eslint": "8.71.0",
-    "vitest": "^2.1.4"
+    "vitest": "^4.1.12"
   }
 }

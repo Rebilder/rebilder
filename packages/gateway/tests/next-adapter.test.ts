@@ -23,6 +23,10 @@ function config(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
  * response comes from the merchant's app, so nothing enforced it — and the
  * team that wrote the package missed it on its own site. These pin the fix at
  * the adapter, where a merchant gets it without knowing the rule exists.
+ *
+ * They pin the Response the proxy hands back to Next. Next App Router pages
+ * then replace `Vary` on the wire (see the `createGatewayProxy` JSDoc); that
+ * happens inside Next's server, so it is checked against a real app, not here.
  */
 describe('createGatewayProxy — negotiation headers on the pass-through', () => {
   const html = () =>

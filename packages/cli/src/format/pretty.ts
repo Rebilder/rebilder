@@ -24,6 +24,7 @@ import type { ArsCheck, ArsDimension, ArsResult } from '@rebilder/agent-readabil
 import { ARS_NOTICE_LINES } from '../disclosure'
 import { LINKED_PARITY_NOTE, markdownCopyOf } from '../markdown-copy'
 import { nextSteps } from '../next-steps'
+import type { DocsCheckPayload, DocsFinding } from '../docs-check'
 import type { BadgeSnippet, DiffPayload, Payload, Scaffold } from '../payload'
 import { outcomeSummary, statusOf, type UrlReport } from '../report'
 import {
@@ -71,6 +72,8 @@ export function renderPretty(
   switch (payload.command) {
     case 'check':
       return joinBlocks(payload.reports.map((report) => checkBlock(report, pretty)))
+    case 'docs-check':
+      return joinBlocks([docsCheckBlock(payload.docsCheck, pretty)])
     case 'diff':
       return joinBlocks([diffBlock(payload.diff, pretty)])
     case 'init':
@@ -269,6 +272,69 @@ function identityLines(result: ArsResult, pretty: Pretty): string[] {
 
 function noticeLines(pretty: Pretty): string[] {
   return ['', ...ARS_NOTICE_LINES.map((line) => pretty.paint(line, 'gray'))]
+}
+
+/* ── docs-check ───────────────────────────────────────────────────────────── */
+
+function docsCheckBlock(payload: DocsCheckPayload, pretty: Pretty): string[] {
+  const { paint, caps } = pretty
+  const glyphs = glyphsFor(caps.unicode)
+  const lines: string[] = [
+    paint(truncate(payload.url, caps.width, caps.unicode), 'bold'),
+    paint(glyphs.horizontal.repeat(Math.min(caps.width, 64)), 'gray'),
+  ]
+
+  if (payload.kind === 'rejected') {
+    lines.push(`${paint('REJECTED', 'red', 'bold')}  ${payload.rejection}: ${payload.detail}`)
+    return lines
+  }
+
+  if (payload.probeStatus !== 'ok') {
+    const label = payload.probeStatus === 'policy' ? 'BLOCKED BY POLICY' : 'UNREACHABLE'
+    lines.push(`${paint(label, 'yellow', 'bold')}  ${payload.probeDetail ?? ''}`.trimEnd())
+    return lines
+  }
+
+  const { report } = payload
+  const verdictLabel =
+    report.verdict === 'can-follow'
+      ? paint('CAN FOLLOW', 'green', 'bold')
+      : paint('LIKELY STUCK', 'red', 'bold')
+  lines.push(
+    `${verdictLabel}  ${paint(`${report.blocking.length} blocking · ${report.shouldFix.length} should-fix · ${report.passed.length} passed`, 'gray')}`,
+  )
+  lines.push(
+    paint(
+      `source: ${report.analyzedSource} · markdown: ${report.fetch.markdown} · /llms.txt: ${report.fetch.llmsTxt} · server HTML code blocks: ${report.fetch.serverHtmlCodeBlocks}`,
+      'gray',
+    ),
+  )
+
+  const pushGroup = (
+    heading: string,
+    items: readonly DocsFinding[],
+    tone: 'red' | 'yellow' | 'green',
+    mark: string,
+  ): void => {
+    if (items.length === 0) return
+    lines.push('')
+    lines.push(paint(heading, 'bold'))
+    for (const item of items) {
+      lines.push(`  ${paint(mark, tone)} ${paint(item.title, 'bold')} ${paint(`[${item.id}]`, 'gray')}`)
+      lines.push(paint(`    ${item.detail}`, 'gray'))
+      if (item.fix !== null) {
+        lines.push(`    Fix: ${item.fix}`)
+      }
+    }
+  }
+
+  pushGroup('Blocking', report.blocking, 'red', caps.unicode ? '✘' : 'x')
+  pushGroup('Should fix', report.shouldFix, 'yellow', caps.unicode ? '◐' : '~')
+  pushGroup('Passed', report.passed, 'green', caps.unicode ? '✔' : '+')
+
+  lines.push('')
+  lines.push(paint(report.scope, 'gray'))
+  return lines
 }
 
 /* ── diff ─────────────────────────────────────────────────────────────────── */

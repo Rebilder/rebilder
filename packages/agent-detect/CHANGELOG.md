@@ -4,6 +4,15 @@ Notable changes to `@rebilder/agent-detect`. Dates are the day each version reac
 
 ## Unreleased
 
+## 0.4.0 (2026-11-30)
+
+- The detector reports known bot tokens and purposes. Use `KNOWN_BOT_CATALOG` to read the recognized agents and crawlers.
+- Detects Anthropic's `Claude-SearchBot` (search indexing) and `Claude-Agent` (browsers Anthropic hosts for Claude to act for a user) as agents on the `claude` platform, from Anthropic's own documentation.
+- Detects Meta's `meta-webindexer` (Meta AI search) as an agent on the `meta` platform, from Meta's crawler documentation.
+- Detects Meta's `facebookexternalhit` (link previews) and `meta-externalads` (advertising) as crawlers on the new `meta-preview` and `meta-ads` platforms, so they always receive your HTML and stay out of the Meta AI figure.
+- Detects ByteDance's `Bytespider` as an agent on the new `bytedance` platform, the same way GPTBot and ClaudeBot are classified. ByteDance publishes no English documentation; the token is from Cloudflare's bot reference.
+- `AgentPlatform` gains `meta-preview`, `meta-ads` and `bytedance`. An exhaustive `switch` over `AgentPlatform` needs the new cases.
+
 ## 0.3.1 (2026-10-06)
 
 - The source code is public at https://github.com/rebilder/rebilder/tree/main/packages/agent-detect. `repository` and `bugs` point there, and issues and pull requests are welcome.

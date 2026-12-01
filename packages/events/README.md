@@ -18,12 +18,19 @@ npm install @rebilder/events
 import type { GatewayConfig } from '@rebilder/gateway'
 import { createHttpEventSink } from '@rebilder/events'
 
-const sink = createHttpEventSink({ url: 'https://api.rebilder.com', apiKey: '...' })
+const sink = createHttpEventSink({
+  url: 'https://api.rebilder.com',
+  apiKey: process.env.REBILDER_API_KEY!,
+})
 
 export const gatewayConfig: GatewayConfig = {
   storeId: 'my-store',
   sources: {
-    /* ... */
+    getDocument: async (pathname) => ({
+      url: `https://example.com${pathname}`,
+      title: 'Pricing',
+      summary: 'Plans and usage limits.',
+    }),
   },
   onEvent: (event) => sink.emit(event),
 }
@@ -62,7 +69,7 @@ Sending events never breaks serving:
 import { createConsoleEventSink } from '@rebilder/events'
 
 const sink = createConsoleEventSink()
-sink.emit(event) // console.info('[rebilder-event] {"event_id":...}')
+sink.emit(event) // console.info('[rebilder-event] {"event_id":"evt_1","ts":"2026-11-28T12:00:00Z"}')
 ```
 
 One `[rebilder-event] {json}` line per event, for platforms where you read logs rather than send events. The event is the same object, so switching sinks changes nothing else.
@@ -86,9 +93,9 @@ Content-Type: application/json
 
 `RebilderEventV0` records who asked, what they asked for and how the gateway answered:
 
-- `requester`: `kind` (`agent`, `human`, `crawler` or `protocol`), `platform` when known, and `verified`.
+- `requester`: `kind` (`agent`, `human`, `crawler` or `protocol`), `platform` when known, optional `token` and `purpose`, and `verified`.
 - `request`: `url` (query string limited to a short allowlist), `accept`, `referrer` and `intent_signals`.
-- `response`: `path` (`markdown`, `html-variant`, `protocol` or `denied`), `render_ms`, and the `source` and `coverage` that applied.
+- `response`: `path` (`markdown`, `html-variant`, `protocol` or `denied`), `render_ms`, optional `status` (integer 100..599), and the `source` and `coverage` that applied.
 - `outcome`: optional, joined later: citation, referral, add to cart, purchase, booking, quote and completed action. For money, report paired `order_value_minor` (a non-negative safe integer) and `currency` (three uppercase letters). The legacy `order_value` field remains accepted but its units are not normalized.
 
 `validateEventV0(value)` is a type guard that never throws. `assertEventV0(value)` throws an error naming the first bad field. Both accept unknown extra keys, because schema changes are additive.

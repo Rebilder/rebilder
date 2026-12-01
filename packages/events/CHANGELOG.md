@@ -4,6 +4,13 @@ Notable changes to `@rebilder/events`. Schema changes are versioned and additive
 
 Versions 0.3.0 and 0.4.0 were never published. Their changes first reached npm in 0.5.0 and are listed there.
 
+## Unreleased
+
+## 0.9.0 (2026-11-30)
+
+- Agent events can include a requester bot token and purpose, and the observed HTTP response status.
+- Classifies referrals from `copilot.com` as `copilot`. Microsoft's Copilot moved there from `copilot.microsoft.com`, which still counts.
+
 ## 0.8.0 (2026-10-07)
 
 - Add `classifyDemand` and `demandSignals`: deterministic commercial-interest and observed-gap classification from requester, query, tool, source and coverage. Classification version 2 also accepts explicit requested/missing capabilities and failed or unsupported actions. Installation diagnostics, policy denials, human visits and crawler traffic do not count as unfulfilled commercial demand.

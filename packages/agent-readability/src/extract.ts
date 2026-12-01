@@ -1719,7 +1719,15 @@ export function parseRobots(text: string): RobotsFile {
       else current.disallow.push(value)
       continue
     }
-    if (field === 'crawl-delay' || field === 'host' || field === 'clean-param') continue
+    if (
+      field === 'crawl-delay' ||
+      field === 'host' ||
+      field === 'clean-param' ||
+      field === 'content-signal'
+    ) {
+      if (field === 'content-signal' && current !== null) openingGroup = false
+      continue
+    }
     malformedLines++
   }
 

@@ -6,7 +6,7 @@ declare; browsers, Googlebot and everything else reach your origin untouched.
 
 No origin changes. No plugin. No rebuild of your site.
 
-```
+```text
                      ┌──────────────────────────────────────┐
   Agent ────────────►│  Worker                              │
   Accept:            │   agent + a page you described       │──► markdown
@@ -35,7 +35,7 @@ If you are starting from nothing, the four files that matter are `package.json`,
 `wrangler.jsonc`, `src/index.ts` and `src/gateway-config.ts`; `src/content.ts`
 is yours to write. From a bare Worker:
 
-```
+```sh
 npm create cloudflare@latest my-rebilder-gateway -- --type=hello-world --ts
 cd my-rebilder-gateway
 npm install @rebilder/gateway
@@ -59,13 +59,13 @@ answer costs you: prices, opening hours, service inclusions, eligibility.
 
 ### 3. See it work, locally
 
-```
+```sh
 npm run dev
 ```
 
 Then, in another terminal:
 
-```
+```sh
 curl -H 'Accept: text/markdown' http://localhost:8787/services/bike-fitting
 ```
 
@@ -87,14 +87,14 @@ This is the only edit the template requires.
 
 ### 5. Ship
 
-```
+```sh
 npx wrangler login
 npm run deploy
 ```
 
 Verify against the live site:
 
-```
+```sh
 curl -sI https://example.com/services/bike-fitting \
   -H 'Accept: text/markdown' | grep -i 'content-type\|x-rebilder-path'
 ```
@@ -156,7 +156,7 @@ Known search crawlers pass through to canonical HTML. Unmatched routes and handl
 
 ## Development
 
-```
+```sh
 npm test          # the template's own tests, including a run in workerd
 npm run typecheck
 ```

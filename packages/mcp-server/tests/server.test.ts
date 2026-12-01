@@ -127,7 +127,7 @@ describe('handshake gating', () => {
 })
 
 describe('tools/list', () => {
-  it('lists the five tools from the design, in order', async () => {
+  it('lists the eight tools in order', async () => {
     const { server } = await readyHarness()
     const result = resultOf(
       await server.handleLine('{"jsonrpc":"2.0","id":2,"method":"tools/list"}'),
@@ -137,9 +137,12 @@ describe('tools/list', () => {
     expect(tools.map((tool) => objectAt(tool)['name'])).toEqual([
       'scan_url',
       'compare_agent_view',
+      'check_docs',
       'explain_check',
       'get_index_entry',
       'install_snippet',
+      'list_site_fixes',
+      'verify_fix',
     ])
   })
 
@@ -154,12 +157,15 @@ describe('tools/list', () => {
       const tool = objectAt(entry)
       const input = objectAt(tool['inputSchema'])
       const output = objectAt(tool['outputSchema'])
+      const annotations = objectAt(tool['annotations'])
       expect(input['type']).toBe('object')
       // Closed inputs: a tool argument is never a place to smuggle a setting.
       expect(input['additionalProperties']).toBe(false)
       expect(output['type']).toBe('object')
       expect(typeof tool['description']).toBe('string')
-      expect(objectAt(tool['annotations'])['readOnlyHint']).toBe(true)
+      expect(annotations['destructiveHint']).toBe(false)
+      expect(annotations['idempotentHint']).toBe(true)
+      expect(annotations['readOnlyHint']).toBe(tool['name'] !== 'verify_fix')
     }
   })
 
@@ -178,7 +184,10 @@ describe('tools/list', () => {
     )
     expect(openWorld.get('scan_url')).toBe(true)
     expect(openWorld.get('compare_agent_view')).toBe(true)
+    expect(openWorld.get('check_docs')).toBe(true)
     expect(openWorld.get('get_index_entry')).toBe(true)
+    expect(openWorld.get('list_site_fixes')).toBe(true)
+    expect(openWorld.get('verify_fix')).toBe(true)
     expect(openWorld.get('explain_check')).toBe(false)
     expect(openWorld.get('install_snippet')).toBe(false)
   })

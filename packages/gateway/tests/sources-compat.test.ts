@@ -229,7 +229,13 @@ describe('commerce-only config — frozen emitted events', () => {
         event_id: '<uuid>',
         ts: '<iso>',
         store_id: 'store_test',
-        requester: { kind: 'agent', platform: 'claude-code', verified: false },
+        requester: {
+          kind: 'agent',
+          platform: 'claude-code',
+          token: 'Claude-Code',
+          purpose: 'coding-agent',
+          verified: false,
+        },
         request: {
           url: `${STORE_ORIGIN}${path}`,
           intent_signals: {},

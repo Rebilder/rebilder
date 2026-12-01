@@ -11,6 +11,7 @@
 
 import type { ArsCheck, ArsResult } from '@rebilder/agent-readability'
 import type { Grade } from './args'
+import type { DocsCheckPayload } from './docs-check'
 import type { UrlReport } from './report'
 
 /** One side of `rebilder diff`: what the agent, or the browser, actually got. */
@@ -64,6 +65,7 @@ export interface BadgeSnippet {
 
 export type Payload =
   | { command: 'check'; reports: UrlReport[]; failOn: Grade | null }
+  | { command: 'docs-check'; docsCheck: DocsCheckPayload }
   | { command: 'diff'; diff: DiffPayload }
   | { command: 'init'; scaffold: Scaffold }
   | { command: 'badge'; badge: BadgeSnippet }

@@ -20,6 +20,15 @@
  * available combinations, so the adapters do it now and the merchant does not
  * have to know the rule exists.
  *
+ * ONE HOST OVERRIDES US. Next.js App Router pages set `Vary` with
+ * `res.setHeader` after middleware has run, so the `Accept` token this adds in
+ * the Next proxy never reaches the wire for them (observed on Next 16.4
+ * under `next start` and on Vercel; Next 15.5 has the same call; `next.config`
+ * `headers()` loses the same way).
+ * Pages Router pages and route handlers keep it. There is no Next hook that
+ * runs after the page handler, so the Next adapter documents the cache-key
+ * rule for that case instead of claiming the header.
+ *
  * WHY THE TWO HEADERS HAVE DIFFERENT CONDITIONS. They are different kinds of
  * claim, and conflating them is how you end up lying in one direction to avoid
  * lying in the other:
@@ -42,6 +51,7 @@
  *   running them on every human request is exactly the edge-budget cost the
  *   router exists to avoid.
  */
+import { classifyRequest } from './classify'
 import type { GatewayConfig } from './types'
 
 /** The `Vary` token the markdown path already sets on its own responses. */
@@ -108,6 +118,7 @@ export function applyNegotiationHeaders(
   headers: Headers,
   config: GatewayConfig,
   url: URL,
+  request?: Request,
 ): void {
   const vary = headers.get('vary')
   const declared = (vary ?? '')
@@ -116,6 +127,21 @@ export function applyNegotiationHeaders(
     .filter((token) => token !== '')
   if (!declared.includes('*') && !declared.includes(VARY_TOKEN.toLowerCase())) {
     headers.append('Vary', VARY_TOKEN)
+  }
+
+  // When an HTML pass-through is served to a request whose Accept header asked
+  // for `text/markdown` (e.g., Googlebot/bingbot with `Accept: text/markdown`
+  // under the cloaking guardrail), the representation disagrees with `Accept`
+  // alone. Prevent shared caches keying on `Vary: Accept` from storing this
+  // HTML under the markdown cache key and serving HTML to real agents.
+  if (request !== undefined) {
+    try {
+      if (classifyRequest(request).detection.acceptsMarkdown) {
+        headers.set('Cache-Control', 'private, no-store')
+      }
+    } catch {
+      /* never break an HTML pass-through */
+    }
   }
 
   if (!hasKnownAlternate(config, url)) return
@@ -141,18 +167,19 @@ export function withNegotiationHeaders(
   response: Response,
   config: GatewayConfig,
   url: URL,
+  request?: Request,
 ): Response {
   if (response.status === 204 || response.status === 304) {
     // Headers on these are still worth setting when they happen to be mutable,
     // and skipping is the safe answer when they are not.
     try {
-      applyNegotiationHeaders(response.headers, config, url)
+      applyNegotiationHeaders(response.headers, config, url, request)
     } catch {
       /* immutable — a 304 without Vary is the pre-existing behaviour */
     }
     return response
   }
   const copy = new Response(response.body, response)
-  applyNegotiationHeaders(copy.headers, config, url)
+  applyNegotiationHeaders(copy.headers, config, url, request)
   return copy
 }

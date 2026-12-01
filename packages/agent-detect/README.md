@@ -34,7 +34,7 @@ const result = detect({
 
 1. **`Accept: text/markdown`**, listed explicitly with `q > 0`: an agent, high confidence. Claude Code and OpenCode send it.
 2. **Web Bot Auth headers**: `Signature-Agent` (for example `"https://chatgpt.com"`) names the platform, high confidence. A bare `Signature` and `Signature-Input` pair is an unidentified agent, medium confidence.
-3. **Protocol routes**: `/.well-known/ucp`, `/.well-known/acp`, `/mcp` and `/acp/*` are protocol clients.
+3. **Protocol routes**: `/.well-known/ucp`, `/.well-known/acp`, `/.well-known/agent-card.json`, `/mcp`, `/acp/*` and `/a2a` are protocol clients.
 4. **User-Agent**, as a fallback capped at medium confidence.
 5. **Default**: a person.
 
@@ -48,17 +48,20 @@ const result = detect({
 | Agent | `ChatGPT-User`, `OAI-SearchBot`, `GPTBot` | `chatgpt` |
 | Agent | `PerplexityBot`, `Perplexity-User` | `perplexity` |
 | Agent | `Gemini`, `Google-Extended` | `gemini` |
-| Agent | `ClaudeBot`, `Claude-User`, `claude-web`, `anthropic-ai` | `claude` |
-| Agent | `meta-externalagent`, `meta-externalfetcher` | `meta` |
+| Agent | `ClaudeBot`, `Claude-User`, `Claude-SearchBot`, `Claude-Agent`, `claude-web`, `anthropic-ai` | `claude` |
+| Agent | `meta-externalagent`, `meta-externalfetcher`, `meta-webindexer` | `meta` |
 | Agent | `Amazonbot` | `amazon` |
 | Agent | `DuckAssistBot` | `duckduckgo` |
 | Agent | `MistralAI-User` | `mistral` |
+| Agent | `Bytespider` | `bytedance` |
 | Crawler | `Googlebot` | `googlebot` |
 | Crawler | `bingbot`, `adidxbot` | `bingbot` |
 | Crawler | `MicrosoftPreview` | `microsoft-preview` |
 | Crawler | `Applebot` | `applebot` |
+| Crawler | `facebookexternalhit` | `meta-preview` |
+| Crawler | `meta-externalads` | `meta-ads` |
 
-Copilot has no User-Agent of its own; it answers from Bing's index, so it arrives as `bingbot`. `Applebot-Extended` is a robots.txt token that never crawls, so it has no pattern.
+Copilot has no User-Agent of its own; it answers from Bing's index, so it arrives as `bingbot`. `Applebot-Extended` is a robots.txt token that never crawls, so it has no pattern. Meta's link previews (`facebookexternalhit`) and advertising crawler (`meta-externalads`) are crawlers on their own platforms, so they always get your HTML and never count toward Meta AI.
 
 A User-Agent is a claim, not proof. Use it to choose a format for the same content. Anything that depends on who the caller really is needs a verified signature.
 

@@ -4,6 +4,10 @@ Notable changes to the `rebilder` command-line tool. Exit codes are a stable con
 
 ## Unreleased
 
+## 0.6.0 (2026-11-30)
+
+- Run `rebilder docs-check <url>` to find install, code sample, credential and readability issues that can stop a coding agent from following your docs. Use `--json --fail-on-blocking` to make the check part of CI.
+
 ## 0.5.0 (2026-10-17)
 
 - `rebilder init` wires reporting into the generated config. It reports agent visits to your Rebilder Console once you set `REBILDER_API_KEY` and `REBILDER_STORE_ID`, which a free account provides. Without the key, nothing is sent. The CLI itself still makes no network request.

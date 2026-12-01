@@ -129,6 +129,19 @@ export function optionalInteger(
   return value
 }
 
+export function optionalBoolean(
+  args: JsonObject,
+  key: string,
+  fallback: boolean,
+): boolean | InvalidParams {
+  const value: JsonValue | undefined = args[key]
+  if (value === undefined || value === null) return fallback
+  if (typeof value !== 'boolean') {
+    return invalidParams(`"${key}" must be a boolean.`)
+  }
+  return value
+}
+
 /** Closed input schemas are enforced here, not only declared in the schema. */
 export function rejectUnknownKeys(
   args: JsonObject,

@@ -88,14 +88,18 @@ describe('classifyRequest — humans and crawlers', () => {
 })
 
 describe('classifyRequest — protocol routes', () => {
-  it.each(['/.well-known/ucp', '/mcp', '/acp', '/acp/checkout'])(
-    'classifies %s as the protocol path',
-    (path) => {
-      const decision = classifyRequest(makeRequest(path, PROTOCOL_CLIENT_HEADERS))
-      expect(decision.path).toBe('protocol')
-      expect(decision.detection.kind).toBe('protocol')
-    },
-  )
+  it.each([
+    '/.well-known/ucp',
+    '/mcp',
+    '/acp',
+    '/acp/checkout',
+    '/.well-known/agent-card.json',
+    '/a2a',
+  ])('classifies %s as the protocol path', (path) => {
+    const decision = classifyRequest(makeRequest(path, PROTOCOL_CLIENT_HEADERS))
+    expect(decision.path).toBe('protocol')
+    expect(decision.detection.kind).toBe('protocol')
+  })
 
   it('routes a signed agent on a protocol route (no markdown Accept) to the protocol path', () => {
     // A Web Bot Auth-signed UCP/MCP call carries Signature-Agent, which

@@ -248,6 +248,8 @@ describe('createShopifyAppProxyHandler — URL reconstruction', () => {
     expect(events[0]!.requester).toEqual({
       kind: 'agent',
       platform: 'claude-code',
+      token: 'Claude-Code',
+      purpose: 'coding-agent',
       verified: false,
     })
     expect(events[0]!.response.path).toBe('markdown')

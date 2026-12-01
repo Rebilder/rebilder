@@ -5,6 +5,7 @@
  */
 
 import { ARS_NOTICE } from '../disclosure'
+import { exitCodeForDocsCheck } from '../docs-check'
 import type { Payload } from '../payload'
 import { exitCodeFor, outcomeSummary, statusOf } from '../report'
 import type { FormatContext } from './shared'
@@ -38,6 +39,34 @@ function jsonValue(payload: Payload, ctx: FormatContext): unknown {
             : { rejection: null, detail: null, result: report.result }),
         })),
       }
+    case 'docs-check': {
+      const { docsCheck } = payload
+      const exitCode = exitCodeForDocsCheck(docsCheck)
+      if (docsCheck.kind === 'rejected') {
+        return {
+          ...envelope,
+          command: 'docs-check',
+          url: docsCheck.url,
+          failOnBlocking: docsCheck.failOnBlocking,
+          status: 'rejected',
+          exitCode,
+          rejection: docsCheck.rejection,
+          detail: docsCheck.detail,
+          report: null,
+        }
+      }
+      return {
+        ...envelope,
+        command: 'docs-check',
+        url: docsCheck.url,
+        failOnBlocking: docsCheck.failOnBlocking,
+        status: docsCheck.probeStatus,
+        exitCode,
+        rejection: null,
+        detail: docsCheck.probeDetail,
+        report: docsCheck.report,
+      }
+    }
     case 'diff':
       return {
         ...envelope,

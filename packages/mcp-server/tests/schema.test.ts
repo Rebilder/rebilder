@@ -71,6 +71,13 @@ describe('every tool validates against its own declared output schema', () => {
     expect(validate(structured, schemaOf('compare_agent_view'))).toEqual([])
   })
 
+  it('check_docs', async () => {
+    const harness = await readyHarness({ negotiates: true })
+    const structured = await structuredOf(harness, 'check_docs', { url: TARGET })
+    expect(validate(structured, schemaOf('check_docs'))).toEqual([])
+    expect(undeclaredKeys(structured, schemaOf('check_docs'))).toEqual([])
+  })
+
   it('explain_check', async () => {
     const harness = await readyHarness()
     const structured = await structuredOf(harness, 'explain_check', {
@@ -91,6 +98,23 @@ describe('every tool validates against its own declared output schema', () => {
     const structured = await structuredOf(harness, 'install_snippet', { framework: 'next' })
     expect(validate(structured, schemaOf('install_snippet'))).toEqual([])
     expect(undeclaredKeys(structured, schemaOf('install_snippet'))).toEqual([])
+  })
+
+  it('list_site_fixes', async () => {
+    const harness = await readyHarness({}, { apiKey: 'rk_schema_test' })
+    const structured = await structuredOf(harness, 'list_site_fixes', { limit: 5 })
+    expect(validate(structured, schemaOf('list_site_fixes'))).toEqual([])
+    expect(undeclaredKeys(structured, schemaOf('list_site_fixes'))).toEqual([])
+  })
+
+  it('verify_fix', async () => {
+    const harness = await readyHarness({}, { apiKey: 'rk_schema_test' })
+    const structured = await structuredOf(harness, 'verify_fix', {
+      fixId: 'fix_1',
+      url: TARGET,
+    })
+    expect(validate(structured, schemaOf('verify_fix'))).toEqual([])
+    expect(undeclaredKeys(structured, schemaOf('verify_fix'))).toEqual([])
   })
 })
 

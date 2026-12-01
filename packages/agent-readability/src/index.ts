@@ -156,4 +156,47 @@ export type { Money, MoneyHints, ParsedMoney } from './parse-money'
  */
 export { AGENT_ACCEPT, ASSET_ACCEPT, BROWSER_ACCEPT } from './probe/headers'
 export { ARS_ROBOTS_TOKEN, robotsDisallowsScanner } from './robots-policy'
-export { parseRobots, pathMatches, utf8Length } from './extract'
+export { decideRobots, parseRobots, pathMatches, utf8Length } from './extract'
+
+/* ── unscored site signals ────────────────────────────────────────────────── */
+
+/**
+ * Observations that ride alongside a score and never enter it: the CDN bot
+ * challenge a probe met (named by vendor), `noindex` directives and the
+ * canonical address a page declares. `score()` reads none of this, so adding
+ * a fingerprint or a directive here cannot move a score or the ruleset hash.
+ */
+export {
+  EDGE_CHALLENGE_VENDOR_LABEL,
+  SAAS_QUOTA_UNITS,
+  auditPricingAndLimits,
+  challengeDetail,
+  declaredPageFacts,
+  detectEdgeChallenge,
+  detectSpaJsDependency,
+  edgeChallengeOf,
+  indexSignalsOf,
+  pageIndexSignals,
+  parseChallengeDetail,
+  parseContentSignals,
+  robotsEdgeChallengeOf,
+} from './site-signals'
+export type {
+  CanonicalDeclaration,
+  ChallengeInput,
+  ContentSignalRule,
+  ContentSignalsReport,
+  ContentSignalValue,
+  DeclaredPageFacts,
+  EdgeChallenge,
+  EdgeChallengeVendor,
+  NoindexDirective,
+  PageIndexSignals,
+  PricingAndLimitsAudit,
+  PricingAuditJsonLdNode,
+  RestrictedRobotsDirectiveKind,
+  RobotsRestrictionDirective,
+  SaasQuotaUnit,
+  SpaJsDependencyReason,
+  SpaJsDependencyReport,
+} from './site-signals'

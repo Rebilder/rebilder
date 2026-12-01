@@ -18,7 +18,8 @@
  * export const handle = ({ event, resolve }) => gateway(event.request, () => resolve(event))
  * ```
  *
- * The recipes for each framework live at https://rebilder.com/docs/adapters/fetch.
+ * The recipes for each framework live at
+ * https://rebilder.com/docs/adapters/frameworks#fetch-middleware.
  *
  * SEMANTICS, which are `handleRequest`'s:
  *  - An agent asking for markdown on a URL a source answers gets the markdown
@@ -63,7 +64,7 @@ export function createFetchMiddleware(config: GatewayConfig): FetchMiddleware {
     // back as the markdown 404 with the same status (core/not-found.ts).
     const answered = withMarkdownNotFound(config, request, downstream)
     if (answered !== downstream) return answered
-    return withNegotiationHeaders(downstream, config, new URL(request.url))
+    return withNegotiationHeaders(downstream, config, new URL(request.url), request)
   }
 }
 
@@ -77,11 +78,21 @@ export function createFetchMiddleware(config: GatewayConfig): FetchMiddleware {
  * `next({ headers })` in Vercel Routing Middleware. `Vary` is a set, so
  * appending `Accept` to a response that already names it is harmless.
  */
-export function negotiationHeaders(config: GatewayConfig, url: URL): Array<[string, string]> {
+export function negotiationHeaders(
+  config: GatewayConfig,
+  url: URL,
+  request?: Request,
+): Array<[string, string]> {
   const headers = new Headers()
-  applyNegotiationHeaders(headers, config, url)
+  applyNegotiationHeaders(headers, config, url, request)
   return [...headers.entries()].map(([name, value]) => [
-    name === 'vary' ? 'Vary' : name === 'link' ? 'Link' : name,
+    name === 'vary'
+      ? 'Vary'
+      : name === 'link'
+        ? 'Link'
+        : name === 'cache-control'
+          ? 'Cache-Control'
+          : name,
     value,
   ])
 }

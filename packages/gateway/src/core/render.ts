@@ -384,12 +384,30 @@ function etagFor(body: string): string {
  * caches revalidate every time and get a cheap 304 from the merchant's own CDN
  * when nothing changed.
  */
-export function markdownResponse(markdown: string, canonicalUrl?: string, profile?: CompatibilityProfile): Response {
+export interface MarkdownResponseOptions {
+  /**
+   * When true, the chosen representation disagrees with `Accept` alone (e.g.
+   * markdown served to an identified agent whose `Accept` did not request
+   * `text/markdown`), so shared caches keying only on `Vary: Accept` must not
+   * store this response.
+   */
+  privateNoStore?: boolean
+}
+
+export function markdownResponse(
+  markdown: string,
+  canonicalUrl?: string,
+  profile?: CompatibilityProfile,
+  options?: MarkdownResponseOptions,
+): Response {
   const headers: Record<string, string> = {
     'content-type': 'text/markdown; charset=utf-8',
     vary: 'Accept',
     'x-rebilder-path': 'markdown',
     etag: etagFor(markdown),
+  }
+  if (options?.privateNoStore === true) {
+    headers['cache-control'] = 'private, no-store'
   }
   if (profile) {
     headers['x-rebilder-profile'] = `${profile.id}@${profile.version}`

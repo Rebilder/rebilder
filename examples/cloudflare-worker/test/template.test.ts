@@ -58,8 +58,8 @@ describe('the template survives being copied out of the monorepo', () => {
   it('pins a gateway range that admits the current gateway release', () => {
     // THE RELEASE STEP THAT WAS MISSED. A caret on a 0.x version admits one
     // minor, so `^0.2.0` kept merchants on 0.2.x after 0.3.0 and 0.4.0
-    // shipped. The range cannot move before a release is on npm (pnpm resolves
-    // it from the registry), so two checks share the job:
+    // shipped. A union keeps the released version installable while admitting
+    // the next minor, so two checks share the job:
     //
     //  - here, offline: the range admits what the lockfile resolved, and it
     //    admits the workspace gateway unless that version is newer than
@@ -79,12 +79,14 @@ describe('the template survives being copied out of the monorepo', () => {
         lockfile,
       )?.[1]
 
-    expect(range).toMatch(/^\^\d+\.\d+\.\d+$/)
+    const carets = range.split('||').map((caret) => caret.trim())
+    const admits = (version: string) => carets.some((caret) => caretAdmits(caret, version))
+    expect(carets.every((caret) => /^\^\d+\.\d+\.\d+$/.test(caret))).toBe(true)
     expect(locked, 'examples/cloudflare-worker is missing from pnpm-lock.yaml').toBeDefined()
-    expect(caretAdmits(range, locked!), `${range} does not admit the locked ${locked}`).toBe(true)
+    expect(admits(locked!), `${range} does not admit the locked ${locked}`).toBe(true)
     if (compareVersions(workspace, locked!) <= 0) {
       expect(
-        caretAdmits(range, workspace),
+        admits(workspace),
         `${range} does not admit the workspace gateway ${workspace}. Set it to "^${workspace}" and run pnpm install.`,
       ).toBe(true)
     }

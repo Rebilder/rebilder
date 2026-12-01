@@ -4,6 +4,11 @@ Notable changes to `@rebilder/mcp-server`. Dates are the day each version reache
 
 ## Unreleased
 
+## 0.5.0 (2026-11-30)
+
+- Use `check_docs` to see where a coding agent can get stuck on a documentation page.
+- Use `list_site_fixes` and `verify_fix` to review the fixes for a connected site and verify that a change is live. Both tools use your Rebilder API key.
+
 ## 0.4.0 (2026-10-06)
 
 - **Scores against ARS 0.3.** Weights and check ids are unchanged. When a page does not send a Markdown copy but links one on the same site, `scan_url` and `compare_agent_view` fetch that one copy. A copy that loads earns 6 of D2.1's 9 points. More action words count as a page's main action, such as "shop", "free trial", "get a demo" and "talk to sales". Evidence lines and fixes are written in plain language.

@@ -79,6 +79,6 @@ export function createGatewayFetchHandler(
     // comes back as the markdown 404 with the same status (core/not-found.ts).
     const answered = withMarkdownNotFound(config, req, passed)
     if (answered !== passed) return answered
-    return withNegotiationHeaders(passed, config, url)
+    return withNegotiationHeaders(passed, config, url, req)
   }
 }

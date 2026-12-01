@@ -2,6 +2,16 @@
 
 Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dates are the day each version reached npm.
 
+## Unreleased
+
+## 0.6.0 (2026-11-30)
+
+- Serve agents and browsers safely when rules vary by verified platform. The gateway verifies eligible requests before applying platform rules and marks policy-dependent responses private.
+- The Node middleware accepts `trustProxy: true` for deployments behind a trusted reverse proxy. By default it ignores `X-Forwarded-Proto`.
+- Reporting now includes recognized bot tokens, bot purposes and observed response status where available.
+- The `@rebilder/gateway/fetch` typings link to the framework recipes at https://rebilder.com/docs/adapters/frameworks#fetch-middleware. The address they named before returned 404.
+- Corrected the Next.js docs on `Vary: Accept`. The proxy still appends it to the HTML response. Next keeps it on Pages Router pages and route handlers, but App Router pages replace `Vary` after the proxy runs, and a `Vary` set in `next.config` `headers()` is replaced too. For App Router pages, add `Accept` to the cache key of any CDN or reverse proxy in front of your app. The README and the `createGatewayProxy` docs now say this.
+
 ## 0.5.2 (2026-10-07)
 
 - Dedicated Next.js markdown routes now apply the configured agent access policy before resolving content, sharing the middleware policy and rate-limit runtime.

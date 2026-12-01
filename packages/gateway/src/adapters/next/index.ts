@@ -43,17 +43,33 @@ import { generateLlmsTxt, type LlmsTxtOptions } from '../../core/llms-txt'
 import { markdownAlternate, withNegotiationHeaders } from '../../core/negotiation'
 import { markdownResponse, resolveMarkdownWithSource } from '../../core/render'
 import { generateSitemapMd, type SitemapMdOptions } from '../../core/sitemap-md'
+import { applyVerification, verifyProtocolRequest } from '../../core/verification'
 import type { GatewayConfig } from '../../core/types'
 
 /**
  * Build the middleware/proxy entry point.
  *
  * **Pass `fallthrough` if you can.** Given it, the proxy always returns a
- * `Response` and the HTML half of every negotiated URL gets `Vary: Accept`
- * (and, when your config has a `match` router, a `Link: rel="alternate"`
- * pointing at the markdown). Without it the proxy returns `null` for
- * non-markdown traffic and those headers are yours to add — see
- * `withNegotiationHeaders`.
+ * `Response`. It appends `Vary: Accept` to the pass-through and, when your
+ * config has a `match` router, a `Link: rel="alternate"` pointing at the
+ * markdown. Without it the proxy returns `null` for non-markdown traffic and
+ * those headers are yours to add — see `withNegotiationHeaders`.
+ *
+ * **What reaches the wire on Next.** The `Link` header always does. `Vary`
+ * depends on what renders the HTML:
+ *
+ * - Pages Router pages and app-router route handlers keep `Accept` in `Vary`.
+ * - App Router pages lose it. Next's page handler calls
+ *   `res.setHeader('Vary', …)` with its own router tokens after the proxy has
+ *   run, for static and dynamic pages alike. A `Vary` from `next.config`
+ *   `headers()` is replaced the same way. Observed on Next 16.4 under
+ *   `next start` and on Vercel; Next 15.5's page handler has the same call.
+ *
+ * So for App Router pages, put `Accept` in the cache key of any shared cache
+ * in front of your app (a CDN or reverse proxy you run): vary on `Accept`
+ * there, or key on whether `Accept` contains `text/markdown`. On Vercel the
+ * proxy runs before the CDN cache lookup, so Vercel's own cache still hands
+ * agents markdown when the HTML for that URL is cached.
  *
  * ```ts
  * // preferred: one call, correct caching headers on both representations
@@ -88,7 +104,7 @@ export function createGatewayProxy(
     const served = await handleRequest(req, config)
     if (served !== null) return served
     if (fallthrough === undefined) return null
-    return withNegotiationHeaders(await fallthrough(req), config, new URL(req.url))
+    return withNegotiationHeaders(await fallthrough(req), config, new URL(req.url), req)
   }
 }
 
@@ -128,8 +144,12 @@ export function createGatewayRouteHandler(
       url.pathname = stripPathPrefix(url.pathname, stripPrefix)
     }
 
-    const detection = classifyRequest(req).detection
+    let detection = classifyRequest(req).detection
     if (config.access !== undefined) {
+      if (config.verification !== undefined && detection.kind !== 'crawler') {
+        const verification = await verifyProtocolRequest(req, config.verification)
+        detection = applyVerification(detection, verification)
+      }
       const runtime = accessRuntimeFor(config)
       const verdict = evaluateAccess(runtime.policy(), detection, runtime.limiter, Date.now())
       if (!verdict.allowed) {

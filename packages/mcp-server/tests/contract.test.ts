@@ -13,8 +13,16 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+import { createDependencies } from '../src/deps'
 import { SERVER_NAME, SERVER_VERSION } from '../src/version'
-import { DEFAULT_INDEX_BASE_URL, isValidDomain, resolveIndexBaseUrl } from '../src/index-client'
+import {
+  createIndexClient,
+  DEFAULT_INDEX_BASE_URL,
+  isValidDomain,
+  resolveApiKey,
+  resolveIndexBaseUrl,
+  type FetchLike,
+} from '../src/index-client'
 import {
   DEFAULT_PROBE_BUDGET,
   MAX_PROBE_BUDGET,
@@ -72,7 +80,9 @@ describe('zero telemetry', () => {
     // ESLint rule in this package bans the identifier everywhere except that one
     // file, and this asserts the same thing against the shipped source.
     const callers = FILES.filter((file) => /(^|[^.\w])fetch\b/.test(identifiersOf(file)))
-    expect(callers.map((file) => path.relative(packageRoot, file))).toEqual(['src/index-client.ts'])
+    expect(callers.map((file) => path.relative(packageRoot, file).split(path.sep).join('/'))).toEqual([
+      'src/index-client.ts',
+    ])
   })
 
   it('points that call at our own origin and nowhere else', () => {
@@ -95,6 +105,43 @@ describe('zero telemetry', () => {
     expect(resolveIndexBaseUrl('https://evil.example/?x=1')).toBe(DEFAULT_INDEX_BASE_URL)
     expect(resolveIndexBaseUrl('not a url')).toBe(DEFAULT_INDEX_BASE_URL)
     expect(resolveIndexBaseUrl(undefined)).toBe(DEFAULT_INDEX_BASE_URL)
+  })
+
+  it('keeps public index lookups unauthenticated and makes zero fix-loop calls without an API key', async () => {
+    const deps = createDependencies({})
+    expect(deps.indexClient.hasApiKey).toBe(false)
+
+    expect(resolveApiKey(undefined)).toBeUndefined()
+    expect(resolveApiKey('   ')).toBeUndefined()
+    expect(resolveApiKey('rk_bad\nAuthorization: evil')).toBeUndefined()
+    expect(resolveApiKey('rk_bad\rvalue')).toBeUndefined()
+    expect(resolveApiKey('rk_bad\u0000value')).toBeUndefined()
+    expect(resolveApiKey('  rk_valid_123  ')).toBe('rk_valid_123')
+
+    const recordedHeaders: Record<string, string>[] = []
+    const fetchImpl: FetchLike = (_url, init) => {
+      recordedHeaders.push(init.headers)
+      return Promise.resolve({
+        status: 500,
+        text: () => Promise.resolve('{"error":"token rk_secret_abc rejected"}'),
+      })
+    }
+
+    const unauth = createIndexClient({ fetchImpl })
+    expect(await unauth.listSiteFixes()).toEqual({ kind: 'unauthenticated' })
+    expect(await unauth.verifyFix({ fixId: 'fix_1' })).toEqual({ kind: 'unauthenticated' })
+    expect(recordedHeaders).toHaveLength(0)
+
+    const authed = createIndexClient({ apiKey: 'rk_secret_abc', fetchImpl })
+    await authed.lookup('example.com')
+    expect(recordedHeaders).toHaveLength(1)
+    expect(recordedHeaders[0]?.['authorization']).toBeUndefined()
+
+    const failedFixes = await authed.listSiteFixes()
+    expect(failedFixes.kind).toBe('failed')
+    if (failedFixes.kind === 'failed') {
+      expect(failedFixes.detail).not.toContain('rk_secret_abc')
+    }
   })
 })
 

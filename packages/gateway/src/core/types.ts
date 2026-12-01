@@ -149,7 +149,8 @@ export interface GatewayConfig {
   sourceTimeoutMs?: number
   /**
    * Optional protocol-endpoint handler, invoked when a request classifies
-   * onto the `'protocol'` path (/.well-known/ucp, /mcp, /acp). Pass
+   * onto the `'protocol'` path (/.well-known/ucp, /.well-known/agent-card.json,
+   * /mcp, /acp, /a2a). Pass
    * `createProtocolHandler(...)` from `@rebilder/protocols` — the gateway
    * deliberately does NOT depend on that package (the public SDK's dependency
    * count never grows; protocol adapters version independently), so the
@@ -281,7 +282,8 @@ export interface GatewayNotFound {
  *
  * - `'markdown'` — agent traffic; serve a markdown format transformation of
  *    the canonical page from the merchant's source of truth.
- * - `'protocol'` — protocol route hit (/.well-known/ucp, /mcp, /acp). The
+ * - `'protocol'` — protocol route hit (/.well-known/ucp,
+ *   /.well-known/agent-card.json, /mcp, /acp, /a2a). The
  *    endpoints themselves are served by the merchant's `protocols` hook when
  *    one is wired; without it the gateway passes through, but the decision
  *    (and the emitted event) records the demand.

@@ -1,5 +1,13 @@
-export type { RequesterKind, AgentPlatform, DetectInput, DetectionResult } from './types'
-export { detect } from './detect'
+export type {
+  RequesterKind,
+  AgentPlatform,
+  BotPurpose,
+  BotCategory,
+  KnownBotCatalogEntry,
+  DetectInput,
+  DetectionResult,
+} from './types'
+export { detect, KNOWN_BOT_CATALOG } from './detect'
 
 // The Accept predicate the classifier itself uses. Exported so a consumer
 // reporting on negotiation (the Console's Accept panel) decides "asked for

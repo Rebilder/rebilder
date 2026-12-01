@@ -567,10 +567,9 @@ function parseStartTag(html: string, start: number): ParsedTag {
 }
 
 /** Locates the matching `</tag` for a raw-text or RCDATA element, case-insensitively. */
-function findRawTextEnd(html: string, from: number, tag: string): number {
+function findRawTextEnd(lowerHtml: string, from: number, tag: string): number {
   const needle = `</${tag}`
-  const lower = html.toLowerCase()
-  const at = lower.indexOf(needle, from)
+  const at = lowerHtml.indexOf(needle, from)
   return at === -1 ? -1 : at
 }
 
@@ -667,6 +666,7 @@ export function tokenizeHtml(html: string): HtmlDocument {
   // silently rewrite the page's own text before any fact is extracted from it.
   let i = 0
   let textStart = 0
+  let lowerHtml: string | null = null
   while (i < html.length) {
     const lt = html.indexOf('<', i)
     if (lt === -1) break
@@ -733,7 +733,8 @@ export function tokenizeHtml(html: string): HtmlDocument {
       // for RCDATA (`<title>`, `<textarea>`) and NOT for raw text (`<script>`,
       // `<style>`) — a JSON-LD block must survive byte-for-byte.
       const contentStart = i
-      const close = findRawTextEnd(html, contentStart, parsed.tag)
+      lowerHtml ??= html.toLowerCase()
+      const close = findRawTextEnd(lowerHtml, contentStart, parsed.tag)
       const contentEnd = close === -1 ? html.length : close
       if (contentEnd > contentStart) {
         const wasTop = stack.length

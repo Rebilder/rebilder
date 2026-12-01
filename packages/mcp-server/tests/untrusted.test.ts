@@ -101,6 +101,11 @@ describe('sanitizeUntrustedText', () => {
     expect(sanitizeUntrustedText('a\tb\nc')).toBe('a\tb\nc')
   })
 
+  it('strips C1 controls, Unicode line/paragraph separators, and zero-width characters', () => {
+    const dirty = 'Hello\u0080\u0085World\u009B[31m\u2028Line2\u2029Para\u200B\u200C\u200DHidden\uFEFFBom'
+    expect(sanitizeUntrustedText(dirty)).toBe('HelloWorld[31mLine2ParaHiddenBom')
+  })
+
   it('normalises CRLF so the transcript has one line ending', () => {
     expect(sanitizeUntrustedText('a\r\nb\rc')).toBe('a\nb\nc')
   })

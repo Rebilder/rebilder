@@ -30,6 +30,7 @@ USAGE
   rebilder check <url...>   [--format ${FORMATS.join('|')}] [--fail-on ${GRADES.join('|')}]
                             [--out <file>] [--allow-private] [--allow-http]
                             [--concurrency <n>]
+  rebilder docs-check <url> [--json] [--fail-on-blocking] [--allow-private]
   rebilder diff <url>       agent view vs browser view
   rebilder init             gateway config scaffold for the detected framework
   rebilder badge <domain>   embed snippet
@@ -138,8 +139,33 @@ OPTIONS
   --out <file>                         write the snippet to a file
 `
 
+const DOCS_CHECK = `rebilder docs-check <url>
+
+  Checks whether a coding agent can follow a documentation page without getting
+  stuck: Markdown negotiation, JS-dependent content, /llms.txt coverage, code
+  block language labels, shell prompts, "..." elisions, unexplained placeholders,
+  install-vs-import consistency, credential setup & env-var naming, runnable
+  example, verification signal, and last-updated date.
+
+  Runs locally from your machine with zero telemetry — nothing is sent to
+  Rebilder, no packages are installed, and no code is executed.
+
+OPTIONS
+  --format ${FORMATS.join('|')}   default pretty
+  --json                               shorthand for --format json
+  --fail-on-blocking                   default off. Exit 1 when blocking findings
+                                       are present (never exits 1 on probe or
+                                       policy errors).
+  --out <file>                         write the same rendering to a file
+  --allow-http                         permit plain http targets
+  --allow-private                      permit private, loopback and link-local
+                                       targets (per-invocation opt-in, implies
+                                       --allow-http)
+`
+
 const TOPICS: Record<CommandName, string> = {
   check: CHECK,
+  'docs-check': DOCS_CHECK,
   diff: DIFF,
   init: INIT,
   badge: BADGE,

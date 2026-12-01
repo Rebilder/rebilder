@@ -26,15 +26,35 @@ export { createDefaultScanner, probeBudgetFromEnv, PROBE_BUDGET_ENV } from './sc
 export type { Scanner } from './scanner'
 
 export {
+  API_KEY_ENV,
   createIndexClient,
   indexEntryUrl,
   isValidDomain,
   normalizeDomain,
+  resolveApiKey,
   resolveIndexBaseUrl,
+  siteFixesUrl,
+  verifyFixUrl,
   DEFAULT_INDEX_BASE_URL,
+  DEFAULT_VERIFY_TIMEOUT_MS,
   INDEX_BASE_URL_ENV,
 } from './index-client'
-export type { FetchLike, IndexClient, IndexLookup } from './index-client'
+export type {
+  ApiFailureCode,
+  FetchLike,
+  IndexClient,
+  IndexClientOptions,
+  IndexLookup,
+  ListSiteFixesParams,
+  SiteFixItem,
+  SiteFixesResponse,
+  SiteFixesResult,
+  VerifyFixCheck,
+  VerifyFixIndexNow,
+  VerifyFixParams,
+  VerifyFixResponse,
+  VerifyFixResult,
+} from './index-client'
 
 export { createLineReader, encodeFrame, serveStdio } from './stdio'
 export type { StdioStreams } from './stdio'
@@ -48,12 +68,28 @@ export type { CallToolResult, ToolReturn } from './result'
 export { sanitizeUntrustedText, untrustedNonce, wrapUntrusted, UNTRUSTED_NOTICE } from './untrusted'
 export type { UntrustedBlock } from './untrusted'
 
-export { findTool, TOOLS } from './tools/index'
+export { findTool, listSiteFixesTool, TOOLS, verifyFixTool } from './tools/index'
+export { analyzeDocsEvidence } from './tools/check-docs'
+export type {
+  DocsCheckReport,
+  DocsFinding,
+  DocsFindingCheck,
+  DocsFindingSeverity,
+  DocsRetrievalSummary,
+} from './tools/check-docs'
 export type { Tool, ToolDeps } from './tools/types'
 
 export { formatScanSummary } from './render'
 
-export { ARS_RESULT_SCHEMA } from './schema'
+export {
+  ARS_RESULT_SCHEMA,
+  CHECK_DOCS_INPUT,
+  CHECK_DOCS_OUTPUT,
+  LIST_SITE_FIXES_INPUT,
+  LIST_SITE_FIXES_OUTPUT,
+  VERIFY_FIX_INPUT,
+  VERIFY_FIX_OUTPUT,
+} from './schema'
 export type { JsonSchema } from './schema'
 
 export {

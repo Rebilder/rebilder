@@ -51,7 +51,12 @@ export type {
 } from './documents/types'
 
 export { renderCollectionMarkdown, renderDocumentMarkdown } from './documents/markdown'
-export { renderCollectionJsonLd } from './documents/jsonld'
+export {
+  renderCollectionJsonLd,
+  renderPricingJsonLd,
+  type PricingEntityType,
+  type RenderPricingJsonLdOptions,
+} from './documents/jsonld'
 
 /**
  * The fixed label maps are part of the contract, not an implementation

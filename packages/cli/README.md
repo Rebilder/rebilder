@@ -11,7 +11,7 @@ bytes, and which of the 22 checks you are losing points on.
 > ARS measures format and retrievability. It does not measure whether the
 > facts are true, or whether any assistant cites this page.
 
-```
+```sh
 npx rebilder check https://example.com/products/thing
 ```
 
@@ -34,9 +34,10 @@ JSON and JUnit remain suitable for automation; the owner-oriented next steps app
 
 ## Commands
 
-```
+```sh
 rebilder check <url...>   --format pretty|json|markdown|junit  --fail-on <grade>
                           --out <file>  --allow-private --allow-http  --concurrency <n>
+rebilder docs-check <url> --json  --fail-on-blocking  --allow-private
 rebilder diff <url>       # agent view vs browser view
 rebilder init             # gateway config scaffold for the detected framework
 rebilder badge <domain>   # embed snippet
@@ -286,6 +287,28 @@ would be a promise we do not keep.
 
 ---
 
+## `rebilder docs-check`
+
+Checks a documentation page locally on your machine to see where a coding agent
+can follow the instructions or where it gets stuck: Markdown negotiation,
+JS-dependent content, `/llms.txt` coverage, code block language labels, shell
+`$` prompts, `...` elisions, unexplained placeholders, install-vs-import
+consistency, credential setup and environment-variable naming, runnable example,
+verification signal, and last-updated date (`dateModified`).
+
+```sh
+npx rebilder docs-check https://docs.example.com/quickstart
+npx rebilder docs-check https://docs.example.com/quickstart --json --fail-on-blocking
+npx rebilder docs-check http://localhost:3000/docs/quickstart --allow-private --fail-on-blocking
+```
+
+With `--fail-on-blocking`, the command exits `1` when any blocking finding is
+present (and still exits `3` or `4` for network/policy failures so flaky
+infrastructure never masquerades as a docs defect). Nothing is uploaded to
+Rebilder, no packages are installed, and no code is executed.
+
+---
+
 ## `rebilder diff`
 
 What the agent request received, next to what the browser request received.
@@ -342,7 +365,7 @@ page we never scored is an `<error>`.
       <property name="notice" value="ARS measures format and retrievability. It does not measure whether the facts are true, or whether any assistant cites this page."/>
       <property name="url" value="https://basecamp-supply.example/products/alpine-trail-pack-28l"/>
       <property name="generatedAt" value="2026-08-05T00:00:00.000Z"/>
-      <property name="tool" value="rebilder 0.5.0"/>
+      <property name="tool" value="rebilder 0.6.0"/>
       <property name="specVersion" value="0.3.0"/>
       <property name="rulesetHash" value="1d07a1223b3460c3b4d37669c0970d67e9f7e60f121d861201e73dafc9b544b0"/>
       <property name="corpusHash" value="e88662472394316deb404ff02cde136b26a08a54439c52dcd299d80bc8fd9f9e"/>
@@ -431,7 +454,7 @@ the request set described above. `badge` and `init` make none at all.
 
 This matters most in exactly the case the tool is best at. A developer running
 
-```
+```sh
 rebilder check --allow-private http://staging.internal.corp/checkout
 ```
 
@@ -515,6 +538,7 @@ USAGE
   rebilder check <url...>   [--format pretty|json|markdown|junit] [--fail-on A|B|C|D|F]
                             [--out <file>] [--allow-private] [--allow-http]
                             [--concurrency <n>]
+  rebilder docs-check <url> [--json] [--fail-on-blocking] [--allow-private]
   rebilder diff <url>       agent view vs browser view
   rebilder init             gateway config scaffold for the detected framework
   rebilder badge <domain>   embed snippet

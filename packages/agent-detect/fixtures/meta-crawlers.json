@@ -1,0 +1,48 @@
+{
+  "name": "meta-crawlers",
+  "description": "Meta's non-AI fetchers: facebookexternalhit (builds the preview card when a link is shared in one of Meta's apps) and meta-externalads (advertising and business products). Both are crawlers and always receive the canonical HTML, even when they ask for markdown. User-Agent strings are transcribed verbatim from Meta's published crawler documentation (https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers, fetched 2026-11-15); they are not captured from our own traffic, and the other headers are illustrative. Replace a sample with a real capture the first time one is observed.",
+  "samples": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+        "host": "store.example.com"
+      },
+      "url": "https://store.example.com/products/linen-shirt",
+      "expected": { "kind": "crawler", "platform": "meta-preview", "acceptsMarkdown": false }
+    },
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "facebookexternalhit/1.1"
+      },
+      "url": "/",
+      "expected": { "kind": "crawler", "platform": "meta-preview", "acceptsMarkdown": false }
+    },
+    {
+      "headers": {
+        "accept": "text/markdown",
+        "user-agent": "facebookexternalhit/1.1"
+      },
+      "url": "/products/linen-shirt",
+      "expected": { "kind": "crawler", "platform": "meta-preview", "acceptsMarkdown": true }
+    },
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "meta-externalads/1.1 (+/documentation/sharing/webmasters/web-crawlers)",
+        "host": "store.example.com"
+      },
+      "url": "https://store.example.com/collections/sale",
+      "expected": { "kind": "crawler", "platform": "meta-ads", "acceptsMarkdown": false }
+    },
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "meta-externalads/1.1"
+      },
+      "url": "/collections/sale",
+      "expected": { "kind": "crawler", "platform": "meta-ads", "acceptsMarkdown": false }
+    }
+  ]
+}
