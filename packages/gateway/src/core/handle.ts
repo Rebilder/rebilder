@@ -22,6 +22,14 @@ import {
   evaluateAccess,
   type AccessRuntime,
 } from './access'
+import {
+  buildAskIntent,
+  discoveryAskPath,
+  extractAskQuery,
+  extractSearchInterceptQuery,
+  isAskRequest,
+  readAndStripAskIntent,
+} from './ask'
 import { classifyRequest } from './classify'
 import { buildEvent, emitEvent } from './events'
 import { markdownVariantPage } from './markdown-urls'
@@ -68,6 +76,9 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // verdict (and any verified platform identity) back into the detection the
   // event is built from.
   let detection = decision.detection
+  const reqUrl = new URL(req.url)
+  const askRoute = isAskRequest(req, reqUrl, config)
+  const askDiscovery = discoveryAskPath(config)
 
   const emit = (
     path: ResponsePathV0,
@@ -122,7 +133,7 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
     }
     const runtime = accessRuntimeFor(config)
     const verdict = evaluateAccess(runtime.policy(), detection, runtime.limiter, Date.now(), {
-      protocolRoute: decision.path === 'protocol',
+      protocolRoute: decision.path === 'protocol' || askRoute,
     })
     if (!verdict.allowed) {
       emit('denied', 'not-applicable')
@@ -193,6 +204,40 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
     return null
   }
 
+  // ── REAL-TIME `/ask` ENDPOINT (config.ask) ────────────────────────────────
+  //
+  // Runs after `config.access` enforcement so denied agents cost nothing.
+  // Query extraction reads a bounded clone on POST so `req` stays intact if
+  // `config.ask` reads it or returns null to fall through. Any throw is
+  // contained to null fallthrough.
+  if (askRoute && config.ask !== undefined) {
+    const query = await extractAskQuery(req, reqUrl)
+    let response: Response | null
+    try {
+      const askReq = req.method === 'POST' && req.body !== null ? req.clone() : req
+      let downstream: Request
+      if (config.verification === undefined) {
+        downstream = stripVerificationHeaders(askReq)
+      } else {
+        const result = verificationResult ?? (await verifyProtocolRequest(req, config.verification))
+        if (verificationResult === undefined) {
+          detection = applyVerification(detection, result)
+        }
+        downstream = stampVerification(askReq, result)
+      }
+      response = await config.ask(downstream, query)
+    } catch {
+      response = null
+    }
+    if (response !== null) {
+      const askIntent = readAndStripAskIntent(response, query, 'ask')
+      emit('protocol', 'not-applicable', undefined, askIntent)
+      return response
+    }
+    emit('protocol', 'not-applicable', undefined, buildAskIntent(query, 'ask'))
+    return null
+  }
+
   // ── `.md` URL VARIANTS (config.markdownUrls) ──────────────────────────────
   //
   // `/docs/setup.md` is its own URL whose only representation is the markdown
@@ -204,7 +249,7 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // No source for the page means this is not a variant we own: the request
   // continues below as the ordinary URL it is, so a real `.md` file serves.
   if (config.markdownUrls === true) {
-    const page = markdownVariantPage(new URL(req.url), req.method)
+    const page = markdownVariantPage(reqUrl, req.method)
     if (page !== null) {
       const variant = await resolveMarkdownWithSource(page, config)
       if (variant !== null) {
@@ -224,9 +269,47 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
     return null
   }
 
+  // ── AGENT SEARCH INTERCEPTION (config.interceptSearch) ────────────────────
+  //
+  // Only reachable when `decision.path === 'markdown'` (identified agents or
+  // explicit `Accept: text/markdown`) and NEVER for humans or crawlers
+  // (`Googlebot`, etc.) — they always exited on the HTML pass-through above.
+  if (
+    config.ask !== undefined &&
+    config.interceptSearch === true &&
+    detection.kind !== 'crawler' &&
+    req.method === 'GET'
+  ) {
+    const search = extractSearchInterceptQuery(reqUrl)
+    if (search !== null) {
+      let response: Response | null
+      try {
+        let downstream: Request
+        if (config.verification === undefined) {
+          downstream = stripVerificationHeaders(req)
+        } else {
+          const result =
+            verificationResult ?? (await verifyProtocolRequest(req, config.verification))
+          if (verificationResult === undefined) {
+            detection = applyVerification(detection, result)
+          }
+          downstream = stampVerification(req, result)
+        }
+        response = await config.ask(downstream, search.query)
+      } catch {
+        response = null
+      }
+      if (response !== null) {
+        const askIntent = readAndStripAskIntent(response, search.query, search.param)
+        emit('protocol', 'not-applicable', undefined, askIntent)
+        return response
+      }
+    }
+  }
+
   // Markdown path. resolveMarkdownWithSource never throws: a throwing source
   // is a no-match, a render failure is a pass-through.
-  const resolution = await resolveMarkdownWithSource(new URL(req.url), config)
+  const resolution = await resolveMarkdownWithSource(reqUrl, config)
   if (resolution === null) {
     // THE Agent Miss: an agent asked for markdown and every configured
     // resolver returned null. The serving path is still 'html-variant' (we
@@ -236,8 +319,8 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
     // predicate says the page does not exist. The event above is deliberately
     // the same one: the request is still an Agent Miss, and Console numbers
     // must not move because the 404 body changed format (core/not-found.ts).
-    if (config.notFound !== undefined && isMissingPage(config, new URL(req.url))) {
-      return markdownNotFoundResponse(config.notFound, new URL(req.url), 404, {
+    if (config.notFound !== undefined && isMissingPage(config, reqUrl)) {
+      return markdownNotFoundResponse(config.notFound, reqUrl, 404, {
         privateNoStore: !detection.acceptsMarkdown,
       })
     }
@@ -249,8 +332,9 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // markdown at the page's own address, which is the whole content-negotiation
   // premise. (The dedicated markdown route is the case where they differ, and
   // it renders its own response.)
-  return markdownResponse(resolution.markdown, new URL(req.url).href, resolution.profile, {
+  return markdownResponse(resolution.markdown, reqUrl.href, resolution.profile, {
     privateNoStore: !detection.acceptsMarkdown,
+    ...(askDiscovery !== undefined ? { askPath: askDiscovery } : {}),
   })
 }
 

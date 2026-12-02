@@ -392,6 +392,12 @@ export interface MarkdownResponseOptions {
    * store this response.
    */
   privateNoStore?: boolean
+  /**
+   * Validated `/ask` endpoint path (e.g. `'/ask'`). When present, appends
+   * `Link: <askPath>; rel="service-desc"; type="application/json"` so agents
+   * reading negotiated markdown can discover the live query endpoint.
+   */
+  askPath?: string
 }
 
 export function markdownResponse(
@@ -414,6 +420,11 @@ export function markdownResponse(
     headers['x-rebilder-profile-id'] = profile.id
     headers['x-rebilder-profile-version'] = String(profile.version)
   }
-  if (canonicalUrl !== undefined) headers.link = `<${canonicalUrl}>; rel="canonical"`
+  const links: string[] = []
+  if (canonicalUrl !== undefined) links.push(`<${canonicalUrl}>; rel="canonical"`)
+  if (options?.askPath !== undefined) {
+    links.push(`<${options.askPath}>; rel="service-desc"; type="application/json"`)
+  }
+  if (links.length > 0) headers.link = links.join(', ')
   return new Response(markdown, { status: 200, headers })
 }

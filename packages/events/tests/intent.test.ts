@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   INTENT_QUERY_MAX_LENGTH,
   SEARCH_QUERY_PARAMS,
+  buildAskIntentSignals,
   buildProtocolIntentSignals,
   classifyReferrerPlatform,
   extractUrlIntentSignals,
@@ -184,5 +185,112 @@ describe('buildProtocolIntentSignals', () => {
   it('ignores negative or non-integer result counts', () => {
     expect(buildProtocolIntentSignals({ tool: 't', resultCount: -1 })).toEqual({ tool: 't' })
     expect(buildProtocolIntentSignals({ tool: 't', resultCount: 1.5 })).toEqual({ tool: 't' })
+  })
+})
+
+describe('buildAskIntentSignals (additive v0.5)', () => {
+  it('records scrubbed ask query, channel, status, result count, commercial intent hint, and referrer', () => {
+    expect(
+      buildAskIntentSignals({
+        query: 'Can I request a bulk quote for 50 sites?',
+        channel: 'http',
+        status: 'answered',
+        resultCount: 2,
+        commercialIntent: 'bulk',
+        referrer: 'https://perplexity.ai/search?q=rebilder',
+      }),
+    ).toEqual({
+      tool: 'http.ask',
+      ask_channel: 'http',
+      query: 'Can I request a bulk quote for 50 sites?',
+      query_param: 'q',
+      ask_status: 'answered',
+      result_count: 2,
+      commercial_intent_hint: 'bulk',
+      referrer_platform: 'perplexity',
+    })
+  })
+
+  it('defaults tool identifiers cleanly for mcp, a2a, and search-intercept channels', () => {
+    expect(
+      buildAskIntentSignals({
+        query: 'return policy',
+        channel: 'mcp',
+        status: 'answered',
+        resultCount: 1,
+      }),
+    ).toEqual({
+      tool: 'mcp.ask_business',
+      ask_channel: 'mcp',
+      query: 'return policy',
+      query_param: 'mcp.ask_business',
+      ask_status: 'answered',
+      result_count: 1,
+    })
+
+    expect(
+      buildAskIntentSignals({
+        query: 'shipping speed',
+        channel: 'a2a',
+        status: 'unanswered',
+        resultCount: 0,
+      }),
+    ).toEqual({
+      tool: 'a2a.ask_business',
+      ask_channel: 'a2a',
+      query: 'shipping speed',
+      query_param: 'a2a.ask_business',
+      ask_status: 'unanswered',
+      result_count: 0,
+    })
+
+    expect(
+      buildAskIntentSignals({
+        query: 'waterproof boots',
+        channel: 'search-intercept',
+        queryParam: 's',
+        status: 'partial',
+        resultCount: 1,
+      }),
+    ).toEqual({
+      tool: 'http.search_ask',
+      ask_channel: 'search-intercept',
+      query: 'waterproof boots',
+      query_param: 's',
+      ask_status: 'partial',
+      result_count: 1,
+    })
+  })
+
+  it('fails closed on PII queries while preserving zero-result and status signals', () => {
+    const signals = buildAskIntentSignals({
+      query: 'My order 987654321 for bob@example.com',
+      channel: 'http',
+      status: 'unanswered',
+      resultCount: 0,
+    })
+    expect(signals).toEqual({
+      tool: 'http.ask',
+      ask_channel: 'http',
+      ask_status: 'unanswered',
+      result_count: 0,
+    })
+    expect(signals['query']).toBeUndefined()
+  })
+
+  it('drops invalid or unbounded enum values and negative counts', () => {
+    const signals = buildAskIntentSignals({
+      query: 'valid question',
+      status: 'invalid' as never,
+      commercialIntent: 'arbitrary-free-text' as never,
+      resultCount: -5,
+      tool: 'bad tool name!!',
+    })
+    expect(signals).toEqual({
+      tool: 'http.ask',
+      ask_channel: 'http',
+      query: 'valid question',
+      query_param: 'q',
+    })
   })
 })

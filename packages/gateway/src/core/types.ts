@@ -253,6 +253,35 @@ export interface GatewayConfig {
    * your own error page.
    */
   notFound?: GatewayNotFound
+  /**
+   * Optional real-time grounded answering hook. When set, `handleRequest`
+   * routes `GET`/`POST` requests on `askPath` (default `'/ask'`) to this hook
+   * after `config.access` enforcement, extracting `q`/`query` from the URL or
+   * `{ query }` from a JSON POST body. Returning `null` or throwing falls
+   * through to the merchant's site; internal `x-rebilder-intent-*` headers are
+   * read into the emitted event and stripped from the wire response.
+   *
+   * Like `protocols`, this is a hook rather than a package dependency so
+   * `@rebilder/gateway` stays zero-external-dep and independent of any ask
+   * engine implementation.
+   */
+  ask?: (req: Request, query: string) => Promise<Response | null>
+  /**
+   * Path served by `config.ask` and advertised via
+   * `Link: <askPath>; rel="service-desc"; type="application/json"` on
+   * negotiated markdown responses. Default `'/ask'`. Setting `askPath` alone
+   * (e.g. when `/ask` is mounted directly as a framework route) advertises the
+   * discovery header without intercepting the route in middleware.
+   */
+  askPath?: string
+  /**
+   * When `true` and `config.ask` is configured, agent requests (and requests
+   * sending `Accept: text/markdown`) hitting a search query URL (`?q=`, `?s=`,
+   * `?search=`, `?query=`) invoke `config.ask(req, query)`. Humans and search
+   * crawlers (`Googlebot`, etc.) are NEVER intercepted and always receive
+   * canonical HTML. Default `false`.
+   */
+  interceptSearch?: boolean
 }
 
 /**

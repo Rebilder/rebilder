@@ -112,12 +112,15 @@ Content-Type: application/json
 | `utm_source` / `utm_medium` | Campaign parameters, sanitized                                                                                              |
 | `tool`                      | Protocol tool or operation name                                                                                             |
 | `result_count`              | Number of search results; `0` is demand your catalog could not answer                                                       |
+| `ask_status`                | Grounded ask outcome: `answered`, `partial` or `unanswered`                                                                 |
+| `ask_channel`               | Ask surface channel: `http`, `mcp`, `a2a` or `search-intercept`                                                             |
+| `commercial_intent_hint`    | Optional bounded commercial intent hint: `quote`, `bulk`, `negotiate` or `checkout`                                         |
 | `capability_version`        | `1` for explicit capability signals below |
 | `requested_capability`      | A supported capability ID such as `pricing.read` or `quote.request` |
 | `missing_capability`        | The requested capability when the adapter explicitly reports it unavailable |
 | `action_status`             | An explicit action result: `requested`, `offered`, `succeeded`, `failed` or `unsupported` |
 
-`scrubQueryText` drops the whole query when it contains an `@`, a run of seven or more digits, a token-like fragment, a URL, or more than 200 characters. It never partially redacts.
+`scrubQueryText` drops the whole query when it contains an `@`, a run of seven or more digits, a token-like fragment, a URL, or more than 200 characters. It never partially redacts. `buildAskIntentSignals` populates the ask keys above using `scrubQueryText` and records only bounded public-safe demand fields.
 
 ## Commercial demand
 

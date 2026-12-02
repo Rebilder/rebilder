@@ -31,11 +31,15 @@ export type {
 // Structural runtime validation.
 export { EVENTS_SCHEMA_VERSION, validateEventV0, assertEventV0 } from './validate'
 
-// Intent-signal extraction (v0.4) — the shared implementation every emitter
-// uses to populate request.intent_signals with the well-known keys.
+// Intent-signal extraction (v0.4 + additive v0.5 ask signals) — the shared
+// implementation every emitter uses to populate request.intent_signals with
+// the well-known keys.
 export {
   INTENT_QUERY_MAX_LENGTH,
   SEARCH_QUERY_PARAMS,
+  ASK_SIGNAL_STATUSES,
+  ASK_SIGNAL_CHANNELS,
+  ASK_COMMERCIAL_INTENTS,
   INTENT_HEADER_TOOL,
   INTENT_HEADER_QUERY,
   INTENT_HEADER_RESULTS,
@@ -46,9 +50,16 @@ export {
   classifyReferrerPlatform,
   extractUrlIntentSignals,
   buildProtocolIntentSignals,
+  buildAskIntentSignals,
   stampIntentSignalHeaders,
   readIntentSignalHeaders,
   stripIntentSignalHeaders,
+} from './intent'
+export type {
+  AskSignalStatus,
+  AskSignalChannel,
+  AskCommercialIntent,
+  BuildAskIntentSignalsArgs,
 } from './intent'
 
 // Emission sinks (edge client + console fallback).

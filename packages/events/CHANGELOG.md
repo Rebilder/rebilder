@@ -6,6 +6,11 @@ Versions 0.3.0 and 0.4.0 were never published. Their changes first reached npm i
 
 ## Unreleased
 
+## 0.10.0 (2026-12-02)
+
+- Add `buildAskIntentSignals` (plus `ASK_SIGNAL_STATUSES`, `ASK_SIGNAL_CHANNELS`, `ASK_COMMERCIAL_INTENTS`, and their TypeScript types) for additive ask intent reporting across `/ask`, MCP `ask_business`, A2A `ask-business`, and search interception.
+- Reuses `scrubQueryText` fail-closed PII screening and records only bounded public-safe demand fields (`ask_status`, `ask_channel`, `commercial_intent_hint`, `tool`, `query`, `query_param`, `result_count`). Existing events remain valid.
+
 ## 0.9.0 (2026-11-30)
 
 - Agent events can include a requester bot token and purpose, and the observed HTTP response status.

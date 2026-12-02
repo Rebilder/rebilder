@@ -4,6 +4,13 @@ Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dat
 
 ## Unreleased
 
+## 0.7.0 (2026-12-02)
+
+- Add optional real-time `/ask` hook (`config.ask`, `config.askPath` defaulting to `'/ask'`). Handles `GET` and `POST` requests after `config.access` enforcement, extracts `q`/`query` parameters or JSON body `query`, contains throws to fall through cleanly, strips internal `x-rebilder-intent-*` headers, and emits one `protocol`-path event with scrubbed query intent signals.
+- Add optional `config.interceptSearch` (default `false`): routes agent or markdown-requesting site-search queries (`?q=`, `?s=`, `?search=`, `?query=`) through `config.ask` while keeping humans and search crawlers on canonical HTML.
+- Append `Link: </ask>; rel="service-desc"; type="application/json"` on negotiated markdown responses when `config.ask` or `config.askPath` is configured. Unset configs preserve existing headers unchanged.
+- Depend on `@rebilder/events` 0.10.0 for the additive ask intent-signal helpers.
+
 ## 0.6.0 (2026-11-30)
 
 - Serve agents and browsers safely when rules vary by verified platform. The gateway verifies eligible requests before applying platform rules and marks policy-dependent responses private.

@@ -114,12 +114,11 @@ Next.js App Router pages are the exception. Next replaces the page's `Vary` head
 - Googlebot and other search crawlers always get your HTML, even when they ask for markdown.
 - A source that throws, times out or returns `null` falls through to your HTML. The gateway never takes a page down.
 - For agents that do not ask for markdown, turn on `markdownUrls` (each page at its URL plus `.md`), `frontmatter` (title, description, canonical URL and date) and `notFound` (a markdown 404). `markdownAlternate` gives your page head its markdown link, and `generateSitemapMd` builds `/sitemap.md`. All are off by default. See [Help agents find your markdown](https://rebilder.com/docs/discovery).
+- Wire `config.ask` (with optional `askPath`, default `'/ask'`, and `interceptSearch`, default `false`) to answer real-time agent questions on `/ask`, advertise `Link: </ask>; rel="service-desc"; type="application/json"` on negotiated markdown responses, and optionally route agent search queries while leaving browsers and search crawlers on HTML.
 - The only runtime dependencies are `@rebilder/agent-detect`, `@rebilder/render-md` and `@rebilder/events`.
 
 ## Learn more
 
-The full documentation covers the [quickstart](https://rebilder.com/docs/quickstart), [events and reporting](https://rebilder.com/docs/events), [access control](https://rebilder.com/docs/access-control), [llms.txt](https://rebilder.com/docs/llms-txt), the [API reference](https://rebilder.com/docs/reference) and [troubleshooting](https://rebilder.com/docs/troubleshooting).
-
-Protocol endpoints for UCP, ACP and MCP plug in through `config.protocols` ([verification docs](https://rebilder.com/docs/classification#verification)). Their adapter package, `@rebilder/protocols`, is not yet published to npm.
+The full documentation covers the [quickstart](https://rebilder.com/docs/quickstart), [events and reporting](https://rebilder.com/docs/events), [access control](https://rebilder.com/docs/access-control), [llms.txt](https://rebilder.com/docs/llms-txt), the [API reference](https://rebilder.com/docs/reference) and [troubleshooting](https://rebilder.com/docs/troubleshooting). Protocol endpoints for UCP, ACP, MCP and A2A plug in through `config.protocols` ([verification docs](https://rebilder.com/docs/classification#verification)); their adapter package, `@rebilder/protocols`, is not yet published to npm.
 
 Release notes are in `CHANGELOG.md` in this package. Licensed under Apache-2.0. Source, issues and pull requests: [GitHub](https://github.com/rebilder/rebilder/tree/main/packages/gateway).

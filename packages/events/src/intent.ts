@@ -218,6 +218,124 @@ export function buildProtocolIntentSignals(args: {
 }
 
 // ---------------------------------------------------------------------------
+// Additive v0.5 ask intent signals (`/ask`, MCP `ask_business`, A2A `ask-business`).
+// ---------------------------------------------------------------------------
+
+/** Closed set of ask outcome statuses recorded in `request.intent_signals.ask_status`. */
+export const ASK_SIGNAL_STATUSES = ['answered', 'partial', 'unanswered'] as const
+export type AskSignalStatus = (typeof ASK_SIGNAL_STATUSES)[number]
+
+/** Closed set of ask serving channels recorded in `request.intent_signals.ask_channel`. */
+export const ASK_SIGNAL_CHANNELS = ['http', 'mcp', 'a2a', 'search-intercept'] as const
+export type AskSignalChannel = (typeof ASK_SIGNAL_CHANNELS)[number]
+
+/** Bounded commercial intent hints recorded in `request.intent_signals.commercial_intent_hint`. */
+export const ASK_COMMERCIAL_INTENTS = ['quote', 'bulk', 'negotiate', 'checkout'] as const
+export type AskCommercialIntent = (typeof ASK_COMMERCIAL_INTENTS)[number]
+
+export interface BuildAskIntentSignalsArgs {
+  /** Free-text question from the caller; always screened fail-closed via `scrubQueryText`. */
+  query?: string
+  /** Source parameter or tool name for `query_param`. Defaults to `'q'` on HTTP or the tool name. */
+  queryParam?: string
+  /** Ask surface channel (`'http' | 'mcp' | 'a2a' | 'search-intercept'`). Defaults to `'http'`. */
+  channel?: AskSignalChannel
+  /** Optional tool identifier (defaults to `'http.ask'`, `'mcp.ask_business'`, `'a2a.ask_business'`, or `'http.search_ask'`). */
+  tool?: string
+  /** Grounded outcome status of the ask response. */
+  status?: AskSignalStatus
+  /** Count of grounded sources returned (`0` feeds unanswered Recorded Demand). */
+  resultCount?: number
+  /** Bounded commercial intent hint, if detected. */
+  commercialIntent?: AskCommercialIntent | null
+  /** Optional Referer header for AI platform classification. */
+  referrer?: string
+  requestedCapability?: CapabilityId
+  missingCapability?: CapabilityId
+  actionStatus?: ActionStatus
+}
+
+/**
+ * Additive v0.5 intent-signal builder for real-time `/ask`, MCP `ask_business`,
+ * A2A `ask-business`, and agent search-interception queries.
+ *
+ * Reuses `scrubQueryText` fail-closed PII screening so emails, phone numbers,
+ * order numbers, tokens, pasted URLs, and >200-char strings are dropped whole.
+ * Records only bounded public-safe demand fields — never internal scores,
+ * routing tiers, model names, or latency.
+ */
+export function buildAskIntentSignals(args: BuildAskIntentSignalsArgs): Record<string, unknown> {
+  const channel: AskSignalChannel =
+    args.channel !== undefined && (ASK_SIGNAL_CHANNELS as readonly string[]).includes(args.channel)
+      ? args.channel
+      : 'http'
+  const defaultTool =
+    channel === 'mcp'
+      ? 'mcp.ask_business'
+      : channel === 'a2a'
+        ? 'a2a.ask_business'
+        : channel === 'search-intercept'
+          ? 'http.search_ask'
+          : 'http.ask'
+  const tool =
+    typeof args.tool === 'string' && TOOL_NAME_PATTERN.test(args.tool) ? args.tool : defaultTool
+
+  const signals: Record<string, unknown> = {
+    tool,
+    ask_channel: channel,
+    ...capabilitySignals({
+      capability_version: 1,
+      requested_capability: args.requestedCapability,
+      missing_capability: args.missingCapability,
+      action_status: args.actionStatus,
+    }),
+  }
+
+  if (args.query !== undefined) {
+    const query = scrubQueryText(args.query)
+    if (query !== null) {
+      signals['query'] = query
+      signals['query_param'] =
+        typeof args.queryParam === 'string' && TOOL_NAME_PATTERN.test(args.queryParam)
+          ? args.queryParam
+          : channel === 'http'
+            ? 'q'
+            : tool
+    }
+  }
+
+  if (
+    args.status !== undefined &&
+    (ASK_SIGNAL_STATUSES as readonly string[]).includes(args.status)
+  ) {
+    signals['ask_status'] = args.status
+  }
+
+  if (
+    args.resultCount !== undefined &&
+    Number.isInteger(args.resultCount) &&
+    args.resultCount >= 0
+  ) {
+    signals['result_count'] = args.resultCount
+  }
+
+  if (
+    args.commercialIntent !== undefined &&
+    args.commercialIntent !== null &&
+    (ASK_COMMERCIAL_INTENTS as readonly string[]).includes(args.commercialIntent)
+  ) {
+    signals['commercial_intent_hint'] = args.commercialIntent
+  }
+
+  if (args.referrer !== undefined && args.referrer !== '') {
+    const platform = classifyReferrerPlatform(args.referrer)
+    if (platform !== null) signals['referrer_platform'] = platform
+  }
+
+  return signals
+}
+
+// ---------------------------------------------------------------------------
 // The intent header channel (protocol path).
 //
 // A protocol adapter knows the tool, the query, and the result count; the
