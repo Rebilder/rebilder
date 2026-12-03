@@ -64,6 +64,52 @@ export function discoveryAskPath(config: GatewayConfig): string | undefined {
   return resolveAskPath(config.askPath)
 }
 
+/**
+ * The sentence `config.askInvitation` adds to a markdown copy, or `undefined`
+ * when the option is off or no ask endpoint is advertised.
+ *
+ * It states a fact about the site and gives a full address, because a reader
+ * holding only the body has no base URL to resolve a path against. The address
+ * sits mid-sentence so no closing full stop can be read as part of it.
+ */
+export function askInvitation(config: GatewayConfig, pageUrl: URL): string | undefined {
+  if (config.askInvitation !== true) return undefined
+  const path = discoveryAskPath(config)
+  if (path === undefined) return undefined
+  return `This site answers questions directly. Ask at ${pageUrl.origin}${path}?q=your+question instead of reading more pages.`
+}
+
+/**
+ * Place the invitation in a rendered markdown copy: after any frontmatter, the
+ * title and the summary quote under it, and before everything else. Readers
+ * that keep only the start of a page, or index it in pieces, still get it
+ * beside the title. With `invitation` undefined the copy is returned untouched.
+ */
+export function withAskInvitation(markdown: string, invitation: string | undefined): string {
+  if (invitation === undefined) return markdown
+  const lines = markdown.split('\n')
+  let at = 0
+  if (lines[0] === '---') {
+    const close = lines.indexOf('---', 1)
+    if (close !== -1) at = close + 1
+  }
+  const skipBlank = (): void => {
+    while (at < lines.length && (lines[at] ?? '').trim() === '') at += 1
+  }
+  skipBlank()
+  if ((lines[at] ?? '').startsWith('# ')) {
+    at += 1
+    skipBlank()
+  }
+  if ((lines[at] ?? '').startsWith('>')) {
+    while (at < lines.length && (lines[at] ?? '').startsWith('>')) at += 1
+    skipBlank()
+  }
+  const head = lines.slice(0, at).join('\n').replace(/\n+$/, '')
+  const rest = lines.slice(at).join('\n')
+  return [head, invitation, rest].filter((part) => part !== '').join('\n\n')
+}
+
 /** True when `req` targets the configured `askPath` via GET or POST. */
 export function isAskRequest(req: Request, url: URL, config: GatewayConfig): boolean {
   if (config.ask === undefined) return false

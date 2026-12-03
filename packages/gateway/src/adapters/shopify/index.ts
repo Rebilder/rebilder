@@ -82,6 +82,18 @@ export interface ShopifyAppProxyOptions {
    * Default: '/apps/rebilder'.
    */
   pathPrefix?: string
+  /**
+   * Answers a verified request the gateway did not: a person or a crawler at
+   * a path that has a source, or any path with none. It receives the same
+   * canonical storefront URL and request the gateway saw. Return a `Response`
+   * to serve your own page there, for example the HTML of an answer whose
+   * only address is under the proxy, or `null` to keep the 404.
+   *
+   * It runs only after the signature and timestamp checks, and only for a
+   * tenant the resolver recognised. If it throws, the request is answered
+   * with the same 404.
+   */
+  fallback?: (url: URL, req: Request) => Response | null | Promise<Response | null>
 }
 
 const encoder = new TextEncoder()
@@ -186,13 +198,14 @@ function canonicalStorefrontUrl(url: URL, pathPrefix: string): URL {
  *   pass-through — no source matched, source returned null/threw, a resolver
  *   that recognised no tenant, or a non-agent requester — becomes 404
  *   `{ "error": "no_source" }`, because the proxy is the endpoint and there is
- *   no downstream HTML to fall through to.
+ *   no downstream HTML to fall through to. `options.fallback` may answer a
+ *   recognised tenant's pass-through first.
  */
 export function createShopifyAppProxyHandler(
   config: GatewayConfig | GatewayConfigResolver,
   options: ShopifyAppProxyOptions,
 ): (req: Request) => Promise<Response> {
-  const { sharedSecret, pathPrefix = DEFAULT_PATH_PREFIX } = options
+  const { sharedSecret, pathPrefix = DEFAULT_PATH_PREFIX, fallback } = options
   return async (req: Request): Promise<Response> => {
     const url = new URL(req.url)
 
@@ -219,8 +232,16 @@ export function createShopifyAppProxyHandler(
     // authentication, and a multi-tenant resolver is a database read.
     const resolved = typeof config === 'function' ? await config(canonical, proxied) : config
     const response = resolved === null ? null : await handleRequest(proxied, resolved)
-    return (
-      response ?? jsonErrorResponse(404, 'no_source', 'No gateway source matched this path.')
-    )
+    if (response !== null) return response
+    if (resolved !== null && fallback !== undefined) {
+      try {
+        const own = await fallback(canonical, proxied)
+        if (own !== null) return own
+      } catch {
+        // The proxy sits inside a merchant's storefront: a failing page of ours
+        // is a 404 there, never a 500.
+      }
+    }
+    return jsonErrorResponse(404, 'no_source', 'No gateway source matched this path.')
   }
 }

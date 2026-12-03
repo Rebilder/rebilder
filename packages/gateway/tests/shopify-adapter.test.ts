@@ -311,6 +311,95 @@ describe('createShopifyAppProxyHandler — pass-throughs become 404 no_source', 
 })
 
 // ---------------------------------------------------------------------------
+// `fallback`. The proxy is the only address some pages have (an answer lives
+// under it and nowhere else on the storefront), so a host may serve its own
+// page to a person there. It must never run before verification, never for a
+// tenant the resolver did not recognise, and never turn into a 500.
+// ---------------------------------------------------------------------------
+describe('createShopifyAppProxyHandler — fallback for what the gateway did not answer', () => {
+  const page = (): Response =>
+    new Response('<h1>For people</h1>', { headers: { 'content-type': 'text/html' } })
+
+  it('serves the fallback to a person, with the canonical storefront URL', async () => {
+    const seen: string[] = []
+    const res = await createShopifyAppProxyHandler(config(), {
+      sharedSecret: SECRET,
+      fallback: (url) => {
+        seen.push(url.toString())
+        return page()
+      },
+    })(proxyRequestOnAppOrigin({ headers: BROWSER_CHROME_HEADERS }))
+
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('<h1>For people</h1>')
+    expect(seen).toEqual([`https://${SHOP}${PDP_PATH}`])
+  })
+
+  it('does not run when the gateway answered', async () => {
+    let calls = 0
+    const res = await createShopifyAppProxyHandler(config(), {
+      sharedSecret: SECRET,
+      fallback: () => {
+        calls += 1
+        return page()
+      },
+    })(proxyRequest())
+
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('Trail Runner 2')
+    expect(calls).toBe(0)
+  })
+
+  it('keeps the 404 when the fallback returns null or throws', async () => {
+    const declined = await createShopifyAppProxyHandler(config(), {
+      sharedSecret: SECRET,
+      fallback: () => null,
+    })(proxyRequest({ headers: BROWSER_CHROME_HEADERS }))
+    expect(declined.status).toBe(404)
+    expect(await declined.json()).toMatchObject({ error: 'no_source' })
+
+    const threw = await createShopifyAppProxyHandler(config(), {
+      sharedSecret: SECRET,
+      fallback: () => {
+        throw new Error('page bug')
+      },
+    })(proxyRequest({ headers: BROWSER_CHROME_HEADERS }))
+    expect(threw.status).toBe(404)
+    expect(await threw.json()).toMatchObject({ error: 'no_source' })
+  })
+
+  it('never runs on an unverified request or for an unrecognised tenant', async () => {
+    let calls = 0
+    const fallback = (): Response => {
+      calls += 1
+      return page()
+    }
+    const forged = await createShopifyAppProxyHandler(config(), { sharedSecret: SECRET, fallback })(
+      proxyRequest({
+        headers: BROWSER_CHROME_HEADERS,
+        tamper: (params) => params.set('signature', 'f'.repeat(64)),
+      }),
+    )
+    expect(forged.status).toBe(401)
+
+    const stale = await createShopifyAppProxyHandler(config(), { sharedSecret: SECRET, fallback })(
+      proxyRequest({
+        headers: BROWSER_CHROME_HEADERS,
+        timestamp: Math.floor(Date.now() / 1000) - 3600,
+      }),
+    )
+    expect(stale.status).toBe(401)
+
+    const noTenant = await createShopifyAppProxyHandler(() => null, {
+      sharedSecret: SECRET,
+      fallback,
+    })(proxyRequest({ headers: BROWSER_CHROME_HEADERS }))
+    expect(noTenant.status).toBe(404)
+    expect(calls).toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // Per-request config. A merchant self-hosting this adapter has one store and
 // passes a plain config; a host serving many merchants behind one app cannot,
 // because the config depends on which store asked. The `shop` param is the

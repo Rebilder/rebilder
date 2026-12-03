@@ -17,9 +17,12 @@ export type {
   GatewayConfig,
   GatewayDecision,
   GatewayNotFound,
+  GatewayOpening,
   GatewayPath,
   GatewaySources,
   GatewayVerification,
+  OpeningGroup,
+  OpeningLine,
   SourceKind,
   SourceResolver,
 } from './core/types'
@@ -58,6 +61,7 @@ export {
 // your page head, a markdown sitemap, and the markdown 404 body. The `.md` URLs
 // and frontmatter are config options (`markdownUrls`, `frontmatter`).
 export { markdownAlternate } from './core/negotiation'
+export { OPENING_MAX_BYTES, renderOpening } from './core/opening'
 export { generateSitemapMd, type SitemapMdOptions } from './core/sitemap-md'
 export { markdownNotFoundResponse } from './core/not-found'
 

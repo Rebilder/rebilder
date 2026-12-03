@@ -1,0 +1,263 @@
+/**
+ * The opening block: what a reader that opens one page and leaves still learns
+ * about the whole site.
+ *
+ * An assistant usually reads a single page of a site, and rarely the one the
+ * site would have picked. The page's own facts answer for that page. This block
+ * carries the rest: what the business is, the answers customers ask for most,
+ * and how it compares, each with the page that states it.
+ *
+ * It is the site's own text, placed by the gateway. The gateway writes none of
+ * it and drops what does not fit, so it can never grow past its ceiling.
+ */
+import type { GatewayConfig, GatewayOpening, OpeningLine } from './types'
+
+/**
+ * The most an opening block may add to a copy, in UTF-8 bytes. A site can set
+ * a lower `maxBytes`; it cannot raise this one. A block is read on every page
+ * of the site, so every byte in it is paid for on every visit.
+ */
+export const OPENING_MAX_BYTES = 2_048
+
+/**
+ * A copy this short is read whole, so the page's own content comes first and
+ * the block follows it. A longer copy gets the block ahead of its first
+ * section, where a reader that keeps only the start of a page still sees it.
+ */
+export const OPENING_AFTER_PAGE_BYTES = 4_096
+
+const encoder = new TextEncoder()
+
+function byteLength(text: string): number {
+  return encoder.encode(text).length
+}
+
+/** One line of text. A value can never start a heading, a list or a new block. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+/** Link text cannot close its own brackets. */
+function linkText(text: string): string {
+  return oneLine(text).replace(/[[\]]/g, '')
+}
+
+function comparablePath(pathname: string): string {
+  const trimmed = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  return (trimmed === '' ? '/' : trimmed).toLowerCase()
+}
+
+function resolveSource(source: string, page: URL): URL | null {
+  try {
+    const url = new URL(source, page)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
+}
+
+/** True when a line's source is the page being served: the page says it already. */
+function statedOnThisPage(line: OpeningLine, page: URL): boolean {
+  if (line.source === undefined) return false
+  const source = resolveSource(line.source, page)
+  if (source === null) return false
+  return (
+    source.origin === page.origin &&
+    comparablePath(source.pathname) === comparablePath(page.pathname)
+  )
+}
+
+/** The link to the page that states a line, or '' when it names none. */
+function sourceLink(line: OpeningLine, page: URL): string {
+  const source = line.source === undefined ? null : resolveSource(line.source, page)
+  if (source === null) return ''
+  const text = line.sourceTitle === undefined ? '' : linkText(line.sourceTitle)
+  return `[${text === '' ? 'Source' : text}](${source.href})`
+}
+
+function renderLine(line: OpeningLine, page: URL): string | null {
+  const label = oneLine(line.label)
+  const value = oneLine(line.value)
+  if (label === '' || value === '') return null
+  // A question keeps its own mark; anything else reads as a labelled fact.
+  const lead = /[?:]$/.test(label) ? `**${label}**` : `**${label}:**`
+  const link = sourceLink(line, page)
+  return `- ${lead} ${value}${link === '' ? '' : ` ${link}`}`
+}
+
+/** Text inside a table cell cannot close the cell. */
+function cell(text: string): string {
+  return oneLine(text).replace(/\|/g, '\\|')
+}
+
+interface RenderedRow {
+  label: string
+  value: string
+  link: string
+}
+
+function renderRow(line: OpeningLine, page: URL): RenderedRow | null {
+  const label = cell(line.label)
+  const value = cell(line.value)
+  if (label === '' || value === '') return null
+  return { label, value, link: sourceLink(line, page) }
+}
+
+interface RenderedGroup {
+  heading: string
+  /** Bullet lines, or `rows` when the group is a table. */
+  lines: string[]
+  rows?: RenderedRow[]
+  columns?: readonly [string, string]
+}
+
+function size(group: RenderedGroup): number {
+  return group.rows === undefined ? group.lines.length : group.rows.length
+}
+
+/**
+ * A table of the group's rows. A source every row shares is named once under
+ * the table; otherwise each row carries its own.
+ */
+function renderTable(columns: readonly [string, string], rows: readonly RenderedRow[]): string {
+  const first = rows[0]?.link ?? ''
+  const shared = first !== '' && rows.every((row) => row.link === first)
+  const table = [
+    `| ${cell(columns[0])} | ${cell(columns[1])} |`,
+    '| --- | --- |',
+    ...rows.map((row) => {
+      const link = shared || row.link === '' ? '' : ` ${row.link}`
+      return `| ${row.label} | ${row.value}${link} |`
+    }),
+  ].join('\n')
+  // A blank line ends the table: the source is a paragraph, never a row.
+  return shared ? `${table}\n\nSource: ${first}` : table
+}
+
+function assemble(heading: string, about: string, groups: readonly RenderedGroup[]): string {
+  const parts = [`## ${heading}`]
+  if (about !== '') parts.push(about)
+  for (const group of groups) {
+    if (size(group) === 0) continue
+    if (group.heading !== '') parts.push(`**${group.heading}**`)
+    parts.push(
+      group.rows === undefined || group.columns === undefined
+        ? group.lines.join('\n')
+        : renderTable(group.columns, group.rows),
+    )
+  }
+  return parts.join('\n\n')
+}
+
+/**
+ * Render a site's opening block for one page, or `undefined` when there is
+ * nothing to add.
+ *
+ * - A line whose `source` is the page being served is left out.
+ * - A group with `columns` is a table, one row a line.
+ * - Lines are dropped from the end, last group first, until the block fits its
+ *   ceiling. Order in the config is priority.
+ * - A block with no lines left is not added at all.
+ */
+export function renderOpening(opening: GatewayOpening, page: URL): string | undefined {
+  const heading = oneLine(opening.heading)
+  if (heading === '') return undefined
+  const about = opening.about === undefined ? '' : oneLine(opening.about)
+  const groups: RenderedGroup[] = opening.groups.map((group) => {
+    const kept = group.lines.filter((line) => !statedOnThisPage(line, page))
+    const heading = oneLine(group.heading)
+    if (group.columns !== undefined) {
+      const rows = kept
+        .map((line) => renderRow(line, page))
+        .filter((row): row is RenderedRow => row !== null)
+      return { heading, lines: [], rows, columns: group.columns }
+    }
+    const lines = kept
+      .map((line) => renderLine(line, page))
+      .filter((line): line is string => line !== null)
+    return { heading, lines }
+  })
+
+  const requested = opening.maxBytes ?? OPENING_MAX_BYTES
+  const ceiling = Number.isFinite(requested)
+    ? Math.max(0, Math.min(Math.floor(requested), OPENING_MAX_BYTES))
+    : OPENING_MAX_BYTES
+
+  const lineCount = (): number => groups.reduce((sum, group) => sum + size(group), 0)
+  while (lineCount() > 0 && byteLength(assemble(heading, about, groups)) > ceiling) {
+    for (let index = groups.length - 1; index >= 0; index -= 1) {
+      const group = groups[index]
+      if (group !== undefined && size(group) > 0) {
+        ;(group.rows ?? group.lines).pop()
+        break
+      }
+    }
+  }
+  if (lineCount() === 0) return undefined
+  return assemble(heading, about, groups)
+}
+
+/**
+ * The opening block `config.opening` adds to the copy of `page`, or
+ * `undefined` when the option is unset or yields nothing. A function that
+ * throws counts as no block: the page is served as it was.
+ */
+export function openingBlock(config: GatewayConfig, page: URL): string | undefined {
+  const option = config.opening
+  if (option === undefined) return undefined
+  try {
+    const opening = typeof option === 'function' ? option(page) : option
+    return opening === undefined || opening === null ? undefined : renderOpening(opening, page)
+  } catch {
+    return undefined
+  }
+}
+
+function atEnd(markdown: string, block: string): string {
+  const body = markdown.replace(/\n+$/, '')
+  const tail = markdown.endsWith('\n') ? '\n' : ''
+  return body === '' ? `${block}${tail}` : `${body}\n\n${block}${tail}`
+}
+
+/**
+ * Place the block in a rendered markdown copy. The page was chosen for what it
+ * says, so its own facts always come first.
+ *
+ * - A short copy (up to `OPENING_AFTER_PAGE_BYTES`) is read whole: the block
+ *   goes at its end, after everything the page says.
+ * - A longer copy gets the block after the title, the summary and the page's
+ *   leading facts, and before its first section, so it stays near the top.
+ * - A copy with no section heading gets the block at its end.
+ *
+ * Headings inside a fenced code block are not sections. With `block` undefined
+ * the copy is returned untouched.
+ */
+export function withOpening(markdown: string, block: string | undefined): string {
+  if (block === undefined) return markdown
+  if (byteLength(markdown) <= OPENING_AFTER_PAGE_BYTES) return atEnd(markdown, block)
+  const lines = markdown.split('\n')
+  let start = 0
+  if (lines[0] === '---') {
+    const close = lines.indexOf('---', 1)
+    if (close !== -1) start = close + 1
+  }
+  let fence: string | null = null
+  let at = -1
+  for (let index = start; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]?.[0]
+    if (marker !== undefined) {
+      if (fence === null) fence = marker
+      else if (fence === marker) fence = null
+      continue
+    }
+    if (fence === null && /^#{2,6} /.test(line)) {
+      at = index
+      break
+    }
+  }
+  if (at === -1) return atEnd(markdown, block)
+  const head = lines.slice(0, at).join('\n').replace(/\n+$/, '')
+  const rest = lines.slice(at).join('\n')
+  return [head, block, rest].filter((part) => part !== '').join('\n\n')
+}

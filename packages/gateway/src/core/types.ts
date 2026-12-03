@@ -275,6 +275,42 @@ export interface GatewayConfig {
    */
   askPath?: string
   /**
+   * When `true` and an ask endpoint is advertised (`config.ask` or
+   * `config.askPath`), every markdown copy carries one sentence saying the
+   * site answers questions, with the address to send one to:
+   *
+   * `This site answers questions directly. Ask at
+   * https://example.com/ask?q=your+question instead of reading more pages.`
+   *
+   * It sits after the title and its summary, where a reader that keeps only
+   * the start of a page still sees it. The `Link` header already advertises
+   * the endpoint, but a model reading through a fetch tool is handed the body
+   * and never sees a header. Default `false`: the copy stays byte-for-byte
+   * unchanged.
+   */
+  askInvitation?: boolean
+  /**
+   * A short block about the whole site, added to every markdown copy. An
+   * assistant usually reads one page and leaves, so this is how a single read
+   * of any page still carries what the business is, the answers customers ask
+   * for most and how it compares.
+   *
+   * The page's own facts always come first. On a copy of up to 4,096 bytes the
+   * block goes at the end. On a longer copy it goes before the first section,
+   * so a reader that keeps only the start of a page still sees it.
+   *
+   * Pass the block, or a function of the page URL that returns it (return
+   * `undefined` to leave a page as it is). The function is pure and
+   * synchronous: it runs on every markdown response. A throw counts as no
+   * block.
+   *
+   * The gateway writes none of the text. It leaves out any line whose `source`
+   * is the page being served, and drops lines from the end until the block
+   * fits `maxBytes` (never more than 2,048 bytes). Default unset: the copy
+   * stays byte-for-byte unchanged.
+   */
+  opening?: GatewayOpening | ((page: URL) => GatewayOpening | undefined)
+  /**
    * When `true` and `config.ask` is configured, agent requests (and requests
    * sending `Accept: text/markdown`) hitting a search query URL (`?q=`, `?s=`,
    * `?search=`, `?query=`) invoke `config.ask(req, query)`. Humans and search
@@ -282,6 +318,54 @@ export interface GatewayConfig {
    * canonical HTML. Default `false`.
    */
   interceptSearch?: boolean
+}
+
+/**
+ * One line of the opening block: a question or a label, its answer in one
+ * line, and the page that states it.
+ */
+export interface OpeningLine {
+  /**
+   * A question (`What does it cost?`) or a short label (`Returns`). A label
+   * that does not end in `?` or `:` is written as `Label:`.
+   */
+  label: string
+  /** The answer, in one line. State only what the site's own pages state. */
+  value: string
+  /**
+   * The page that states it, as a path (`/pricing`) or an absolute URL. The
+   * line links to it, and is left out of that page's own copy.
+   */
+  source?: string
+  /** Link text for `source`. Default `Source`. */
+  sourceTitle?: string
+}
+
+/** A titled list inside the opening block, such as the answers or the comparisons. */
+export interface OpeningGroup {
+  /** Shown in bold above the lines, such as `Customers ask most`. */
+  heading: string
+  /** In priority order. When the block is too long, the last lines go first. */
+  lines: readonly OpeningLine[]
+  /**
+   * Set the two column headings to lay the lines out as a table, one row each:
+   * the label, then the value. Use it for options a reader lines up side by
+   * side, such as `['Compared with', 'The difference']`. When every row has the
+   * same source, it is named once under the table.
+   */
+  columns?: readonly [string, string]
+}
+
+/** The opening block a site adds to every markdown copy. See `config.opening`. */
+export interface GatewayOpening {
+  /** The block's heading, such as `Acme at a glance`. */
+  heading: string
+  /** One or two sentences: what the business is. */
+  about?: string
+  /** In priority order. When the block is too long, the last group is cut first. */
+  groups: readonly OpeningGroup[]
+  /** A lower ceiling for the block, in UTF-8 bytes. Never more than 2,048. */
+  maxBytes?: number
 }
 
 /**

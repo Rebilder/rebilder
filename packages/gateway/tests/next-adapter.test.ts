@@ -208,6 +208,18 @@ describe('createGatewayRouteHandler', () => {
     expect(await res.text()).toContain('$89.00')
   })
 
+  it('carries the ask invitation on the dedicated route when the option is on', async () => {
+    const plain = createGatewayRouteHandler(config({ askPath: '/ask' }))
+    expect(await (await plain(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS))).text()).not.toContain(
+      'answers questions directly',
+    )
+    const invited = createGatewayRouteHandler(config({ askPath: '/ask', askInvitation: true }))
+    const res = await invited(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS))
+    expect(await res.text()).toContain(
+      'This site answers questions directly. Ask at https://store.example.com/ask?q=your+question instead of reading more pages.',
+    )
+  })
+
   it('strips the route prefix before consulting sources', async () => {
     const handler = createGatewayRouteHandler(config(), { stripPrefix: '/md' })
     const res = await handler(makeRequest(`/md${PDP_PATH}`, BROWSER_CHROME_HEADERS))

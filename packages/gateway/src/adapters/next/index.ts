@@ -34,6 +34,8 @@
  * ```
  */
 
+import { askInvitation, withAskInvitation } from '../../core/ask'
+import { openingBlock, withOpening } from '../../core/opening'
 import { classifyRequest } from '../../core/classify'
 import { buildEvent, emitEvent } from '../../core/events'
 import { handleRequest, accessRuntimeFor } from '../../core/handle'
@@ -188,7 +190,14 @@ export function createGatewayRouteHandler(
     if (resolution === null) {
       return jsonErrorResponse(404, 'not_found', 'No gateway source matched this path.')
     }
-    return markdownResponse(resolution.markdown, undefined, resolution.profile)
+    return markdownResponse(
+      withOpening(
+        withAskInvitation(resolution.markdown, askInvitation(config, url)),
+        openingBlock(config, url),
+      ),
+      undefined,
+      resolution.profile,
+    )
   }
 }
 

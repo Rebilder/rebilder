@@ -10,6 +10,7 @@
  * - Agent-only search interception (humans and crawlers NEVER intercepted)
  * - Discovery Link: </ask>; rel="service-desc"; type="application/json" on
  *   negotiated markdown responses only (and omitted when unset)
+ * - The opt-in invitation sentence in the markdown copy (`askInvitation`)
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -20,7 +21,7 @@ import {
   type RebilderEventV0,
 } from '@rebilder/events'
 import { handleRequest, type GatewayConfig } from '../src/index'
-import { DEFAULT_ASK_PATH } from '../src/core/ask'
+import { DEFAULT_ASK_PATH, withAskInvitation } from '../src/core/ask'
 import {
   BROWSER_CHROME_HEADERS,
   CLAUDE_CODE_HEADERS,
@@ -363,5 +364,86 @@ describe('discovery Link header on negotiated markdown responses', () => {
       config({ markdownUrls: true, askPath: '/ask' }),
     )
     expect(variant?.headers.get('link')).toBe(`<${STORE_ORIGIN}${PDP_PATH}>; rel="canonical"`)
+  })
+})
+
+describe('config.askInvitation — the sentence in the markdown copy', () => {
+  const INVITATION = `This site answers questions directly. Ask at ${STORE_ORIGIN}/ask?q=your+question instead of reading more pages.`
+
+  it('leaves the copy byte-for-byte unchanged when the option is off', async () => {
+    const plain = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), config())
+    const withEndpoint = await handleRequest(
+      makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+      config({ askPath: '/ask' }),
+    )
+    const body = await plain?.text()
+    expect(body).not.toContain('answers questions directly')
+    expect(await withEndpoint?.text()).toBe(body)
+  })
+
+  it('adds nothing when no ask endpoint is advertised', async () => {
+    const plain = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), config())
+    const invited = await handleRequest(
+      makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+      config({ askInvitation: true }),
+    )
+    expect(await invited?.text()).toBe(await plain?.text())
+  })
+
+  it('puts one sentence with the full address under the title, before the facts', async () => {
+    const res = await handleRequest(
+      makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+      config({ askPath: '/ask', askInvitation: true }),
+    )
+    const body = (await res?.text()) ?? ''
+    const blocks = body.split('\n\n')
+    expect(blocks[0]).toMatch(/^# \[/)
+    expect(blocks[1]).toBe(INVITATION)
+    expect(blocks[2]).toMatch(/^- \*\*/)
+    expect(body.split(INVITATION)).toHaveLength(2)
+    // The header still advertises the endpoint, and the ETag covers the new body.
+    expect(res?.headers.get('link')).toContain('</ask>; rel="service-desc"')
+    const plain = await handleRequest(
+      makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+      config({ askPath: '/ask' }),
+    )
+    expect(res?.headers.get('etag')).not.toBe(plain?.headers.get('etag'))
+  })
+
+  it('keeps frontmatter first and uses a custom or hook-backed ask path', async () => {
+    const res = await handleRequest(
+      makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+      config({ ask: async () => null, askPath: '/api/ask', askInvitation: true, frontmatter: true }),
+    )
+    const body = (await res?.text()) ?? ''
+    expect(body.startsWith('---\n')).toBe(true)
+    const afterFrontmatter = body.slice(body.indexOf('\n---\n') + 5).trimStart()
+    expect(afterFrontmatter.split('\n\n')[1]).toBe(
+      `This site answers questions directly. Ask at ${STORE_ORIGIN}/api/ask?q=your+question instead of reading more pages.`,
+    )
+  })
+
+  it('says it on the .md URL of a page too', async () => {
+    const variant = await handleRequest(
+      makeRequest(`${PDP_PATH}.md`, BROWSER_CHROME_HEADERS),
+      config({ markdownUrls: true, askPath: '/ask', askInvitation: true }),
+    )
+    expect(await variant?.text()).toContain(INVITATION)
+    // Its headers stay as they were.
+    expect(variant?.headers.get('link')).toBe(`<${STORE_ORIGIN}${PDP_PATH}>; rel="canonical"`)
+  })
+
+  it('places the sentence after the title and its summary quote', () => {
+    const line = 'ASK'
+    expect(withAskInvitation('# Title\n\n> One line.\n> Two lines.\n\n- fact', line)).toBe(
+      '# Title\n\n> One line.\n> Two lines.\n\nASK\n\n- fact',
+    )
+    expect(withAskInvitation('---\ntitle: T\n---\n\n# Title\n\nBody.', line)).toBe(
+      '---\ntitle: T\n---\n\n# Title\n\nASK\n\nBody.',
+    )
+    expect(withAskInvitation('Body with no title.', line)).toBe('ASK\n\nBody with no title.')
+    expect(withAskInvitation('# Only a title', line)).toBe('# Only a title\n\nASK')
+    expect(withAskInvitation('', line)).toBe('ASK')
+    expect(withAskInvitation('# Title\n\nBody.', undefined)).toBe('# Title\n\nBody.')
   })
 })

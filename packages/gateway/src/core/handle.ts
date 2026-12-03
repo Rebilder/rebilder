@@ -23,14 +23,17 @@ import {
   type AccessRuntime,
 } from './access'
 import {
+  askInvitation,
   buildAskIntent,
   discoveryAskPath,
   extractAskQuery,
   extractSearchInterceptQuery,
   isAskRequest,
   readAndStripAskIntent,
+  withAskInvitation,
 } from './ask'
 import { classifyRequest } from './classify'
+import { openingBlock, withOpening } from './opening'
 import { buildEvent, emitEvent } from './events'
 import { markdownVariantPage } from './markdown-urls'
 import { isMissingPage, markdownNotFoundResponse } from './not-found'
@@ -79,6 +82,7 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   const reqUrl = new URL(req.url)
   const askRoute = isAskRequest(req, reqUrl, config)
   const askDiscovery = discoveryAskPath(config)
+  const invitation = askInvitation(config, reqUrl)
 
   const emit = (
     path: ResponsePathV0,
@@ -254,7 +258,11 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
       const variant = await resolveMarkdownWithSource(page, config)
       if (variant !== null) {
         emit('markdown', 'sourced', variant.source, undefined, variant.profile)
-        return markdownResponse(variant.markdown, page.href, variant.profile)
+        return markdownResponse(
+          withOpening(withAskInvitation(variant.markdown, invitation), openingBlock(config, page)),
+          page.href,
+          variant.profile,
+        )
       }
     }
   }
@@ -332,10 +340,15 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // markdown at the page's own address, which is the whole content-negotiation
   // premise. (The dedicated markdown route is the case where they differ, and
   // it renders its own response.)
-  return markdownResponse(resolution.markdown, reqUrl.href, resolution.profile, {
-    privateNoStore: !detection.acceptsMarkdown,
-    ...(askDiscovery !== undefined ? { askPath: askDiscovery } : {}),
-  })
+  return markdownResponse(
+    withOpening(withAskInvitation(resolution.markdown, invitation), openingBlock(config, reqUrl)),
+    reqUrl.href,
+    resolution.profile,
+    {
+      privateNoStore: !detection.acceptsMarkdown,
+      ...(askDiscovery !== undefined ? { askPath: askDiscovery } : {}),
+    },
+  )
 }
 
 /**
