@@ -119,9 +119,11 @@ OPTIONS
   --out <file>                         write the scaffold to a file
   --format ${FORMATS.join('|')}        junit is refused: init makes no observations
 
-  The scaffold is a skeleton with TODOs, not a working config. The resolvers
-  return YOUR source of truth — every substantive value comes from those fields,
-  and the gateway never invents one.
+  The config gives every page a Markdown copy, made from the page your site
+  already serves (pages: true). Set your store id, mount the snippet and deploy.
+  Add a resolver under sources for a page whose copy should say more than the
+  page does: every value it states comes from the fields you return, and the
+  gateway never invents one.
 `
 
 const BADGE = `rebilder badge <domain>

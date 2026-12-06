@@ -19,6 +19,7 @@ import { createGatewayRouteHandler } from '../src/adapters/next'
 import {
   OPENING_AFTER_PAGE_BYTES,
   OPENING_MAX_BYTES,
+  openingFor,
   renderOpening,
   withOpening,
 } from '../src/core/opening'
@@ -226,6 +227,101 @@ describe('config.opening: the block every markdown copy carries', () => {
     const handler = createGatewayRouteHandler(config({ opening: OPENING }))
     const res = await handler(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS))
     expect(await res.text()).toContain(BLOCK_ON_PDP)
+  })
+})
+
+describe('config.opening and Rebilder’s page reader', () => {
+  const READER = 'rebilder-index/0.1 (+https://rebilder.com/bots)'
+  const reader = { accept: 'text/markdown', 'user-agent': READER }
+
+  it('reads the block on the home page only, so its answers are stored once', () => {
+    const cfg = config({ opening: OPENING })
+    expect(openingFor(cfg, new URL(`${STORE_ORIGIN}/`), READER)).toContain(
+      '## Acme Outdoors at a glance',
+    )
+    expect(openingFor(cfg, new URL(`${STORE_ORIGIN}${PDP_PATH}`), READER)).toBeUndefined()
+    expect(openingFor(cfg, new URL(`${STORE_ORIGIN}${PDP_PATH}`), 'Claude-User/1.0')).toContain(
+      '## Acme Outdoors at a glance',
+    )
+    expect(openingFor(cfg, new URL(`${STORE_ORIGIN}${PDP_PATH}`), null)).toContain(
+      '## Acme Outdoors at a glance',
+    )
+  })
+
+  it('serves the reader a page without the block or the line that points at /ask', async () => {
+    const cfg = config({ opening: OPENING, askPath: '/ask', askInvitation: true })
+    const res = await handleRequest(makeRequest(PDP_PATH, reader), cfg)
+    expect(res?.status).toBe(200)
+    const body = (await res?.text()) ?? ''
+    expect(body).toContain('- **Price:**')
+    expect(body).not.toContain('at a glance')
+    expect(body).not.toContain('answers questions directly')
+    // Everyone else still gets both.
+    const agent = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), cfg)
+    const full = (await agent?.text()) ?? ''
+    expect(full).toContain('## Acme Outdoors at a glance')
+    expect(full).toContain('answers questions directly')
+  })
+
+  it('does the same on the dedicated Next.js markdown route', async () => {
+    const handler = createGatewayRouteHandler(
+      config({ opening: OPENING, askPath: '/ask', askInvitation: true }),
+    )
+    const body = await (await handler(makeRequest(PDP_PATH, reader))).text()
+    expect(body).not.toContain('at a glance')
+    expect(body).not.toContain('answers questions directly')
+  })
+
+  // The reader's copy is picked by its User-Agent. A shared cache keys on the
+  // URL and Accept at most, so a stored reader copy would be handed to every
+  // other agent: it must never be stored.
+  it('marks the reader’s copy private, no-store, and leaves everyone else’s cacheable', async () => {
+    const cfg = config({
+      opening: OPENING,
+      askPath: '/ask',
+      askInvitation: true,
+      markdownUrls: true,
+    })
+    const readerCopies = [
+      await handleRequest(makeRequest(PDP_PATH, reader), cfg),
+      await handleRequest(makeRequest(`${PDP_PATH}.md`, reader), cfg),
+      await createGatewayRouteHandler(cfg)(makeRequest(PDP_PATH, reader)),
+    ]
+    for (const res of readerCopies) {
+      expect(res?.status).toBe(200)
+      expect(res?.headers.get('cache-control')).toBe('private, no-store')
+    }
+    const agentCopies = [
+      await handleRequest(makeRequest(PDP_PATH, { accept: 'text/markdown' }), cfg),
+      await handleRequest(makeRequest(`${PDP_PATH}.md`, { accept: 'text/markdown' }), cfg),
+      await createGatewayRouteHandler(cfg)(makeRequest(PDP_PATH, { accept: 'text/markdown' })),
+    ]
+    for (const res of agentCopies) {
+      expect(res?.status).toBe(200)
+      expect(res?.headers.has('cache-control')).toBe(false)
+    }
+  })
+
+  it('reads the block on the page the reader names as the home page when / redirects there', async () => {
+    const cfg = config({ opening: OPENING })
+    const enHome = new URL(`${STORE_ORIGIN}/en/`)
+    expect(openingFor(cfg, enHome, READER)).toBeUndefined()
+    expect(openingFor(cfg, enHome, READER, true)).toContain('## Acme Outdoors at a glance')
+
+    const named = await handleRequest(
+      makeRequest(PDP_PATH, { ...reader, 'x-rebilder-index-home': '1' }),
+      cfg,
+    )
+    expect(await named?.text()).toContain('## Acme Outdoors at a glance')
+    const unnamed = await handleRequest(
+      makeRequest(PDP_PATH, { ...reader, 'x-rebilder-index-home': 'yes' }),
+      cfg,
+    )
+    expect(await unnamed?.text()).not.toContain('at a glance')
+    const route = await createGatewayRouteHandler(cfg)(
+      makeRequest(PDP_PATH, { ...reader, 'x-rebilder-index-home': '1' }),
+    )
+    expect(await route.text()).toContain('## Acme Outdoors at a glance')
   })
 })
 

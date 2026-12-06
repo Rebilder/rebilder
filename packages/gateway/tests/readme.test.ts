@@ -67,8 +67,25 @@ describe('the README config is complete, and works', () => {
     expect(await handleRequest(browser('/services/bike-fitting'), gatewayConfig)).toBeNull()
   })
 
-  it('passes an agent through on a page the config does not describe', async () => {
+  it('passes an agent through where there is no page to copy', async () => {
+    // Called bare, with no adapter and no `pages.origin`, there is nowhere
+    // trusted to read the page from, so the request goes on to your HTML.
     expect(await handleRequest(agent('/blog/some-post'), gatewayConfig)).toBeNull()
+  })
+
+  it('the SvelteKit hook copies a page with no source from the HTML it serves', async () => {
+    const html =
+      '<!doctype html><html><head><title>Winter tyres</title></head><body><nav><a href="/">Home</a></nav>' +
+      '<main><h1>Winter tyres</h1><p>Studded tyres grip on ice and packed snow, and we fit them while you wait.</p>' +
+      '<p>Bring the bike in any weekday. A pair takes twenty minutes and the old tyres go home with you.</p></main>' +
+      '</body></html>'
+    const resolve = () => new Response(html, { headers: { 'content-type': 'text/html' } })
+    const res = await handle({ event: { request: agent('/blog/winter-tyres') }, resolve })
+    expect(res.headers.get('content-type')).toContain('text/markdown')
+    const body = await res.text()
+    expect(body).toContain('# [Winter tyres](https://example.com/blog/winter-tyres)')
+    expect(body).toContain('Studded tyres grip on ice and packed snow')
+    expect(body).not.toContain('Home')
   })
 
   it('the SvelteKit hook serves markdown and falls through to resolve', async () => {

@@ -66,7 +66,7 @@ function hasKnownAlternate(config: GatewayConfig, url: URL): boolean {
   try {
     // Read inside the try: a sources object that throws on access (a proxy, a
     // getter over a missing module) must not break the HTML response either.
-    const match = config.sources.match
+    const match = config.sources?.match
     if (match === undefined) return false
     return match(url) !== null
   } catch {

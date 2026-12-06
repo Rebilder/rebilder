@@ -97,6 +97,21 @@ function toRequesterPlatform(detection: DetectionResult): RequesterPlatformV0 | 
     : undefined
 }
 
+/**
+ * Which of Rebilder's own requests a User-Agent declares: the install probe
+ * (`rebilder-install-check/`) or the page reader (`rebilder-index/`). Returns
+ * the two `buildEvent` flags so every call site marks them the same way.
+ */
+export function ownRequestMark(userAgent: string | null | undefined): {
+  diagnostic: boolean
+  siteIndex: boolean
+} {
+  return {
+    diagnostic: userAgent?.startsWith('rebilder-install-check/') === true,
+    siteIndex: userAgent?.startsWith('rebilder-index/') === true,
+  }
+}
+
 export interface BuildEventArgs {
   profile?: CompatibilityProfile
 
@@ -105,8 +120,24 @@ export interface BuildEventArgs {
   url: string
   accept?: string
   referrer?: string
-  /** A declared installation probe is recorded for wiring health, not customer demand. */
+  /**
+   * A declared installation probe is recorded for wiring health, not customer
+   * demand. Use `ownRequestMark` to derive this and the Rebilder page reader
+   * mark from the request's User-Agent.
+   */
   diagnostic?: boolean
+  /**
+   * The request's User-Agent says it is Rebilder's own page reader
+   * (`rebilder-index/...`). Recorded as `site-index`, so it is not mistaken
+   * for a visit.
+   */
+  siteIndex?: boolean
+  /**
+   * The request says it is a gateway's own read of a page (`config.pages`)
+   * and did not come from this process. Recorded, and marked so it is not
+   * mistaken for a visit.
+   */
+  pageRead?: boolean
   path: ResponsePathV0
   /** Measured with performance.now() around classify + render. */
   renderMs: number
@@ -149,7 +180,13 @@ export function buildEvent(args: BuildEventArgs): RebilderEventV0 {
       intent_signals: {
         ...extractUrlIntentSignals(args.url, args.referrer),
         ...args.protocolIntent,
-        ...(args.diagnostic ? { diagnostic: 'install-check' } : {}),
+        ...(args.diagnostic
+          ? { diagnostic: 'install-check' }
+          : args.siteIndex
+            ? { diagnostic: 'site-index' }
+            : args.pageRead
+              ? { diagnostic: 'page-read' }
+              : {}),
       },
       ...(args.accept !== undefined ? { accept: args.accept } : {}),
       ...(args.referrer !== undefined ? { referrer: args.referrer } : {}),

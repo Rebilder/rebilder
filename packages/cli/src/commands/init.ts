@@ -228,14 +228,28 @@ export const INGEST_ORIGIN = 'https://api.rebilder.com'
 /** Where a free account copies its site id and key. Printed for a person to open. */
 export const CONSOLE_INSTALL_URL = 'https://rebilder.com/console/install'
 
+/** Says what `pages: true` in the generated config does. Left off the Shopify scaffold. */
+const PAGES_NOTE =
+  "`pages: true` gives every page a Markdown copy, made from the page your site already serves. The words are your page's own; nothing is rewritten."
+
+/** For hosts where the gateway needs to be told the site address to read pages from. */
+const PAGES_ORIGIN_NOTE =
+  'Pages are read from your own site. Behind a reverse proxy on the same machine that needs nothing more. In a container or on a hosting platform, set `pages: { origin: "https://www.example.com" }` to your site address.'
+
+/** Says what the `ask` line in the generated config does. Left off the Shopify scaffold. */
+const ASK_NOTE =
+  'Answers are wired in too. With the key set, your site answers questions at `/ask` from its own pages. Rebilder reads the pages once your site confirms the connection, and keeps its copy current. Remove the `ask` line to leave it off.'
+
 const SHARED_NOTES: readonly string[] = [
-  'The resolvers return your source of truth. Every substantive value — price, stock, hours, policy text — comes from these fields; the gateway never invents one.',
+  'Add a resolver under `sources` for a page whose copy should say more than the page does. Every value a resolver states, such as a price, stock, hours or policy text, comes from the fields you return. The gateway never invents one.',
   'The Apache-2.0 SDK serves without a Rebilder account or subscription.',
   `Reporting is wired in. Install \`@rebilder/events\`, create a free account, then set REBILDER_STORE_ID and REBILDER_API_KEY from ${CONSOLE_INSTALL_URL}. Without the key, nothing is sent.`,
   `Run \`rebilder check <url>\` before and after to see what changed. Sending a Markdown copy from the page address is D2.1 (${DEFAULT_RULESET.weights['machine-representation.negotiated-response'] ?? 0} points) and unlocks D2.3 and D2.4.`,
 ]
 
-const CONFIG_BODY = `import type { GatewayConfig } from '@rebilder/gateway'
+const configBody = (
+  pages: boolean,
+): string => `import ${pages ? '{ createRebilderAsk, type GatewayConfig }' : 'type { GatewayConfig }'} from '@rebilder/gateway'
 import { createHttpEventSink } from '@rebilder/events'
 
 // Reports agent visits to your Rebilder Console. Free accounts include it.
@@ -248,15 +262,38 @@ const apiKey = env('REBILDER_API_KEY')
 // Module scope, not per request: the sink batches (20 events, or every 2s).
 const sink = apiKey ? createHttpEventSink({ url: '${INGEST_ORIGIN}', apiKey }) : null
 
-/**
+/**${
+  pages
+    ? `
+ * \`pages: true\` gives every page a Markdown copy, made from the page your
+ * site already serves. That is the whole setup: deploy this and every page
+ * answers an agent that asks for Markdown.
+ *
+ * \`sources\` is optional. Add a resolver for a page whose copy should say
+ * more than the page does: it takes a URL and returns the fields for that
+ * page, or null to use the page's own copy. A source always wins.`
+    : `
  * Wiring to YOUR source of truth. Each resolver takes a URL and returns the
- * fields for that page, or null to fall through to your normal HTML.
+ * fields for that page, or null to fall through to your normal HTML.`
+}
  *
  * Resolvers run on the request hot path: p95 < 50ms of compute, and no network
  * call except a cache. Anything slower belongs in a build step.
  */
 export const gatewayConfig: GatewayConfig = {
-  storeId: env('REBILDER_STORE_ID') ?? 'TODO-your-store-id',
+  storeId: env('REBILDER_STORE_ID') ?? 'TODO-your-store-id',${
+    pages
+      ? `
+  pages: true,
+  sources: {
+    // Optional: return your product fields to lead a product page with them.
+    product: async (url) => {
+      void url
+      return null
+    },
+    // Optional: add policies, catalog, document or collection, whichever you have.
+  },`
+      : `
   sources: {
     // TODO: return your product fields, or null when the URL is not a PDP.
     product: async (url) => {
@@ -264,7 +301,15 @@ export const gatewayConfig: GatewayConfig = {
       return null
     },
     // TODO: policies, catalog, document, collection — add the ones you have.
-  },
+  },`
+  }${
+    pages
+      ? `
+  // With your key set, /ask answers questions from this site's own pages.
+  // Rebilder reads the pages and keeps its copy current. Remove to turn it off.
+  ask: createRebilderAsk({ apiKey }),`
+      : ''
+  }
   onEvent: (event) => sink?.emit(event),
 }
 `
@@ -278,14 +323,23 @@ function scaffold(
   suggestedPath: string,
   mount: string,
   notes: readonly string[],
+  /**
+   * `auto`: the adapter finds a safe address to read pages from. `origin`: it
+   * may need to be told one. `off`: no `pages` line (the Shopify app proxy
+   * serves a storefront it does not render).
+   */
+  pages: 'auto' | 'origin' | 'off' = 'auto',
 ): Omit<Scaffold, 'framework' | 'detection'> {
   const [header = '', ...body] = mount.trim().split('\n')
   const commented = body.map((line) => (line === '' ? '//' : `// ${line}`))
+  const pageNotes =
+    pages === 'off' ? [] : pages === 'origin' ? [PAGES_NOTE, PAGES_ORIGIN_NOTE] : [PAGES_NOTE]
+  const askNotes = pages === 'off' ? [] : [ASK_NOTE]
   return {
     suggestedPath,
     language: 'ts',
-    notes: [...notes, ...SHARED_NOTES],
-    contents: `${CONFIG_BODY}\n${header}\n//\n${commented.join('\n')}\n`,
+    notes: [...notes, ...pageNotes, ...SHARED_NOTES, ...askNotes],
+    contents: `${configBody(pages !== 'off')}\n${header}\n//\n${commented.join('\n')}\n`,
   }
 }
 
@@ -323,6 +377,7 @@ app.use(createGatewayMiddleware(gatewayConfig)) // before your routes
       'Then mount it before your routes: `app.use(createGatewayMiddleware(gatewayConfig))`.',
       `Fastify and the full guide: ${DOCS}/node`,
     ],
+    'origin',
   ),
   edge: scaffold(
     'gateway-config.ts',
@@ -354,6 +409,7 @@ export const loader = createShopifyAppProxyHandler(gatewayConfig, {
       'Then mount the app-proxy handler and give it your app’s shared secret; requests are signature-verified before anything is rendered.',
       `Full guide: ${DOCS}/shopify`,
     ],
+    'off',
   ),
   fetch: scaffold(
     'gateway-config.ts',
@@ -392,14 +448,18 @@ export const handle: Handle = ({ event, resolve }) => gateway(event.request, () 
     'server/utils/gateway-config.ts',
     `
 /* ── server/middleware/rebilder.ts (Nuxt and Nitro; h3 helpers are auto-imported) ── */
-import { handleRequest, negotiationHeaders } from '@rebilder/gateway/fetch'
+import { handleRequest, isAskRoute, negotiationHeaders } from '@rebilder/gateway/fetch'
 import { gatewayConfig } from '../utils/gateway-config'
 
 export default defineEventHandler(async (event) => {
-  if (event.method !== 'GET' && event.method !== 'HEAD') return
+  const url = getRequestURL(event)
+  // Pages are GET and HEAD. A POST goes to the gateway only when it is a
+  // question the ask path answers, so every other body stays for your routes.
+  const page = event.method === 'GET' || event.method === 'HEAD'
+  if (!page && !isAskRoute(gatewayConfig, event.method, url)) return
   const served = await handleRequest(toWebRequest(event), gatewayConfig)
   if (served) return served
-  for (const [name, value] of negotiationHeaders(gatewayConfig, getRequestURL(event))) {
+  for (const [name, value] of negotiationHeaders(gatewayConfig, url)) {
     appendResponseHeader(event, name, value)
   }
 })
@@ -408,6 +468,7 @@ export default defineEventHandler(async (event) => {
       'Then add the server middleware. It returns markdown to agents and otherwise returns nothing, so Nuxt renders the page as usual.',
       `Full guide: ${DOCS}/frameworks#nuxt`,
     ],
+    'origin',
   ),
   astro: scaffold(
     'src/gateway-config.ts',
@@ -460,6 +521,7 @@ app.all('*', createRequestHandler({ build: await import('./build/server/index.js
       'Remix v2 has no middleware, so the gateway runs as Express middleware in front of `createRequestHandler`.',
       `Full guide: ${DOCS}/frameworks#remix`,
     ],
+    'origin',
   ),
   hono: scaffold(
     'src/gateway-config.ts',

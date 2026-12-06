@@ -19,8 +19,9 @@ const pages = new Map<string, DocumentSource>([
 
 export const gatewayConfig: GatewayConfig = {
   storeId: 'my-site',
+  pages: true, // every page gets a copy made from the page your site already serves
   sources: {
-    // Return the page's facts, or null to serve your normal HTML.
+    // Return facts for a page that should say more, or null to use the page's own copy.
     document: (url) => pages.get(url.pathname) ?? null,
   },
 }

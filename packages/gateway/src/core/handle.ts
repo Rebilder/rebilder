@@ -7,6 +7,10 @@
  * string assembly from data the merchant's resolver returns; verification is
  * pure crypto over an injected key registry. `render_ms` is measured with
  * performance.now() and stamped on every emitted event.
+ *
+ * The one exception is `config.pages` (core/pages.ts), which is off unless the
+ * site turns it on: for a markdown request no source answered it reads the
+ * site's own page once, then serves the copy from memory.
  */
 
 import {
@@ -24,20 +28,24 @@ import {
 } from './access'
 import {
   askInvitation,
+  configuredAsk,
   buildAskIntent,
   discoveryAskPath,
   extractAskQuery,
   extractSearchInterceptQuery,
   isAskRequest,
+  isConnectAtDefaultAskPath,
   readAndStripAskIntent,
+  resolveAskPath,
   withAskInvitation,
 } from './ask'
 import { classifyRequest } from './classify'
-import { openingBlock, withOpening } from './opening'
-import { buildEvent, emitEvent } from './events'
+import { isHomePageRead, openingFor, withOpening } from './opening'
+import { buildEvent, emitEvent, ownRequestMark } from './events'
 import { markdownVariantPage } from './markdown-urls'
 import { isMissingPage, markdownNotFoundResponse } from './not-found'
-import { markdownResponse, resolveMarkdownWithSource } from './render'
+import { isOwnPageRead, isPageRead, pagesOptions, resolvePage, type PageRuntime } from './pages'
+import { markdownResponse, renderPageMarkdown, resolveMarkdownWithSource } from './render'
 import {
   applyVerification,
   stampVerification,
@@ -60,6 +68,8 @@ import type { GatewayConfig } from './types'
  *   it, or
  * - with `config.markdownUrls`, the same markdown response for a GET or HEAD
  *   of `<page>.md` when a source answers `<page>`, whoever asks, or
+ * - with `config.pages`, the markdown copy of the site's own page, for a
+ *   markdown request no source answered, or
  * - with `config.notFound`, a markdown 404 for a markdown request that no
  *   source answered and `notFound.isMissing` confirms, or
  * - `null` — serve your normal HTML. This covers humans, crawlers (Googlebot
@@ -70,9 +80,18 @@ import type { GatewayConfig } from './types'
  *
  * Every handled request — including every pass-through — emits one
  * RebilderEventV0 via `config.onEvent` when configured. Emission is
- * fire-and-forget and can neither block nor break the response.
+ * fire-and-forget and can neither block nor break the response. The one
+ * request with no event is the gateway's own read of a page for
+ * `config.pages`, which is not a visit.
+ *
+ * `runtime` is for adapters: what the adapter knows about reading this site's
+ * own pages. A direct caller leaves it out.
  */
-export async function handleRequest(req: Request, config: GatewayConfig): Promise<Response | null> {
+export async function handleRequest(
+  req: Request,
+  config: GatewayConfig,
+  runtime?: GatewayRuntime,
+): Promise<Response | null> {
   const start = performance.now()
   const decision = classifyRequest(req)
   // Not const: Web Bot Auth verification on the protocol path folds its
@@ -80,9 +99,21 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // event is built from.
   let detection = decision.detection
   const reqUrl = new URL(req.url)
-  const askRoute = isAskRequest(req, reqUrl, config)
+  const askRoute =
+    isAskRequest(req, reqUrl, config) || isConnectAtDefaultAskPath(req, reqUrl, config)
   const askDiscovery = discoveryAskPath(config)
-  const invitation = askInvitation(config, reqUrl)
+  const userAgent = req.headers.get('user-agent')
+  // Rebilder's page reader reads pages to answer at /ask; the line that
+  // points at /ask is not part of any page's facts.
+  const readerRead = ownRequestMark(userAgent).siteIndex
+  const invitation = readerRead ? undefined : askInvitation(config, reqUrl)
+  const homePageRead = isHomePageRead(req)
+  // The reader's copy is chosen by its User-Agent, which no shared cache keys
+  // on (they key on Accept at most), so it must never be stored by one: it
+  // would replace the copy every other agent gets.
+  const readerNoStore = readerRead ? { privateNoStore: true } : {}
+  // A request that says it is a gateway's read of a page (config.pages).
+  const pageRead = pagesOptions(config) !== null && isPageRead(req)
 
   const emit = (
     path: ResponsePathV0,
@@ -99,7 +130,8 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
         url: req.url,
         accept: req.headers.get('accept') ?? undefined,
         referrer: req.headers.get('referer') ?? undefined,
-        diagnostic: req.headers.get('user-agent')?.startsWith('rebilder-install-check/') === true,
+        ...ownRequestMark(req.headers.get('user-agent')),
+        pageRead,
         path,
         renderMs: performance.now() - start,
         coverage,
@@ -144,6 +176,22 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
       return accessDeniedResponse(verdict)
     }
   }
+
+  // ── THE GATEWAY'S OWN READ OF A PAGE (config.pages) ───────────────────────
+  //
+  // The read asks for HTML and names no agent, so it would pass through
+  // anyway. A read this process sent carries its own token: it passes through
+  // here and stays out of the events, because it is the gateway fetching the
+  // page, not somebody visiting it. After access control, so the header can
+  // never lift a denial, and only when the option is on, so it means nothing
+  // to a site that does not use it.
+  //
+  // The header with any other value is not proof of anything. Such a request
+  // is handled like every other and its event is recorded, marked as a page
+  // read, so a client cannot use the header to stay out of the events. No copy
+  // is made for it (core/pages.ts), which is what rules out a loop when the
+  // read lands on another instance of the site.
+  if (pageRead && isOwnPageRead(req)) return null
 
   if (decision.path === 'protocol') {
     // Protocol route (/.well-known/ucp, /.well-known/agent-card.json, /mcp,
@@ -229,7 +277,7 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
         }
         downstream = stampVerification(askReq, result)
       }
-      response = await config.ask(downstream, query)
+      response = await config.ask(downstream, query, { askPath: resolveAskPath(config.askPath) })
     } catch {
       response = null
     }
@@ -250,8 +298,9 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // page URL is unaffected and still gives crawlers their HTML. After access
   // control (a denied agent stays denied) and after the protocol routes.
   //
-  // No source for the page means this is not a variant we own: the request
-  // continues below as the ordinary URL it is, so a real `.md` file serves.
+  // No source for the page, and no copy of it from `config.pages`, means this
+  // is not a variant we own: the request continues below as the ordinary URL
+  // it is, so a real `.md` file serves.
   if (config.markdownUrls === true) {
     const page = markdownVariantPage(reqUrl, req.method)
     if (page !== null) {
@@ -259,9 +308,26 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
       if (variant !== null) {
         emit('markdown', 'sourced', variant.source, undefined, variant.profile)
         return markdownResponse(
-          withOpening(withAskInvitation(variant.markdown, invitation), openingBlock(config, page)),
+          withOpening(
+            withAskInvitation(variant.markdown, invitation),
+            openingFor(config, page, userAgent, homePageRead),
+          ),
           page.href,
           variant.profile,
+          readerNoStore,
+        )
+      }
+      const copy = await pageCopy(page, req, config, runtime)
+      if (copy.rendering !== null) {
+        emit('markdown', 'sourced', PAGE_SOURCE, undefined, copy.rendering.profile)
+        return markdownResponse(
+          withOpening(
+            withAskInvitation(copy.rendering.markdown, invitation),
+            openingFor(config, page, userAgent, homePageRead),
+          ),
+          page.href,
+          copy.rendering.profile,
+          { privateNoStore: copy.privateNoStore || readerRead, noindex: copy.noindex },
         )
       }
     }
@@ -282,8 +348,9 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // Only reachable when `decision.path === 'markdown'` (identified agents or
   // explicit `Accept: text/markdown`) and NEVER for humans or crawlers
   // (`Googlebot`, etc.) — they always exited on the HTML pass-through above.
+  const searchAsk = configuredAsk(config)
   if (
-    config.ask !== undefined &&
+    searchAsk !== undefined &&
     config.interceptSearch === true &&
     detection.kind !== 'crawler' &&
     req.method === 'GET'
@@ -303,7 +370,9 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
           }
           downstream = stampVerification(req, result)
         }
-        response = await config.ask(downstream, search.query)
+        response = await searchAsk(downstream, search.query, {
+          askPath: resolveAskPath(config.askPath),
+        })
       } catch {
         response = null
       }
@@ -319,18 +388,42 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // is a no-match, a render failure is a pass-through.
   const resolution = await resolveMarkdownWithSource(reqUrl, config)
   if (resolution === null) {
+    // No source answered. With `config.pages` the site's own page is the
+    // source of last resort: read it, copy it, serve the copy. The event says
+    // `page`, so a Console can tell a copy made from the page from one a
+    // source wrote.
+    const copy = await pageCopy(reqUrl, req, config, runtime)
+    if (copy.rendering !== null) {
+      emit('markdown', 'sourced', PAGE_SOURCE, undefined, copy.rendering.profile)
+      return markdownResponse(
+        withOpening(
+          withAskInvitation(copy.rendering.markdown, invitation),
+          openingFor(config, reqUrl, userAgent, homePageRead),
+        ),
+        reqUrl.href,
+        copy.rendering.profile,
+        {
+          privateNoStore: copy.privateNoStore || !detection.acceptsMarkdown || readerRead,
+          noindex: copy.noindex,
+          ...(askDiscovery !== undefined ? { askPath: askDiscovery } : {}),
+        },
+      )
+    }
     // THE Agent Miss: an agent asked for markdown and every configured
     // resolver returned null. The serving path is still 'html-variant' (we
     // passed through), which is exactly why coverage is a separate field.
     emit('html-variant', 'unsourced', 'none')
-    // The markdown 404 (config.notFound) answers only when the merchant's own
-    // predicate says the page does not exist. The event above is deliberately
-    // the same one: the request is still an Agent Miss, and Console numbers
-    // must not move because the 404 body changed format (core/not-found.ts).
-    if (config.notFound !== undefined && isMissingPage(config, reqUrl)) {
-      return markdownNotFoundResponse(config.notFound, reqUrl, 404, {
-        privateNoStore: !detection.acceptsMarkdown,
-      })
+    // The markdown 404 (config.notFound) answers only when the page does not
+    // exist: the site said so when `config.pages` read it, or the merchant's
+    // own predicate says so. The event above is deliberately the same one: the
+    // request is still an Agent Miss, and Console numbers must not move
+    // because the 404 body changed format (core/not-found.ts).
+    if (config.notFound !== undefined) {
+      if (copy.missing !== null || isMissingPage(config, reqUrl)) {
+        return markdownNotFoundResponse(config.notFound, reqUrl, copy.missing ?? 404, {
+          privateNoStore: copy.privateNoStore || !detection.acceptsMarkdown,
+        })
+      }
     }
     return null
   }
@@ -341,14 +434,65 @@ export async function handleRequest(req: Request, config: GatewayConfig): Promis
   // premise. (The dedicated markdown route is the case where they differ, and
   // it renders its own response.)
   return markdownResponse(
-    withOpening(withAskInvitation(resolution.markdown, invitation), openingBlock(config, reqUrl)),
+    withOpening(
+      withAskInvitation(resolution.markdown, invitation),
+      openingFor(config, reqUrl, userAgent, homePageRead),
+    ),
     reqUrl.href,
     resolution.profile,
     {
-      privateNoStore: !detection.acceptsMarkdown,
+      privateNoStore: !detection.acceptsMarkdown || readerRead,
       ...(askDiscovery !== undefined ? { askPath: askDiscovery } : {}),
     },
   )
+}
+
+/** What adapters pass to {@link handleRequest}. */
+export interface GatewayRuntime {
+  /** How this adapter reads the site's own pages for `config.pages`. */
+  pages?: PageRuntime
+}
+
+/** `response.source` on the event for a copy `config.pages` made from the page. */
+const PAGE_SOURCE = 'page'
+
+interface PageCopyResult {
+  rendering: { markdown: string; profile: CompatibilityProfile } | null
+  noindex: boolean
+  privateNoStore: boolean
+  /** The status the site gave the read, when it said the page does not exist. */
+  missing: 404 | 410 | null
+}
+
+/**
+ * The copy of `page` from `config.pages`, rendered. Off, unreadable or
+ * unrenderable all come back as no rendering, and the caller carries on as it
+ * did before the option existed.
+ */
+async function pageCopy(
+  page: URL,
+  req: Request,
+  config: GatewayConfig,
+  runtime: GatewayRuntime | undefined,
+): Promise<PageCopyResult> {
+  const nothing: PageCopyResult = {
+    rendering: null,
+    noindex: false,
+    privateNoStore: false,
+    missing: null,
+  }
+  if (pagesOptions(config) === null) return nothing
+  const outcome = await resolvePage(page, req, config, runtime?.pages)
+  if (outcome.kind === 'missing') {
+    return { ...nothing, missing: outcome.status, privateNoStore: outcome.privateNoStore }
+  }
+  if (outcome.kind !== 'copy') return nothing
+  return {
+    rendering: renderPageMarkdown(outcome.document, page, config),
+    noindex: outcome.noindex,
+    privateNoStore: outcome.privateNoStore,
+    missing: null,
+  }
 }
 
 /**

@@ -10,6 +10,7 @@
  * It is the site's own text, placed by the gateway. The gateway writes none of
  * it and drops what does not fit, so it can never grow past its ceiling.
  */
+import { ownRequestMark } from './events'
 import type { GatewayConfig, GatewayOpening, OpeningLine } from './types'
 
 /**
@@ -211,6 +212,38 @@ export function openingBlock(config: GatewayConfig, page: URL): string | undefin
   } catch {
     return undefined
   }
+}
+
+/**
+ * Rebilder's page reader sends this header, with the value `1`, when it reads
+ * the page a site's home address leads to: `/` itself, or the page `/`
+ * redirects to on a site whose home page lives at `/en/` or `/home`.
+ */
+export const SITE_INDEX_HOME_HEADER = 'x-rebilder-index-home'
+
+/** Whether a request says it is the reader's read of the site's home page. */
+export function isHomePageRead(req: Request): boolean {
+  return req.headers.get(SITE_INDEX_HOME_HEADER) === '1'
+}
+
+/**
+ * The opening block for one request. Rebilder's page reader (`rebilder-index/`)
+ * reads every page to answer questions at the site's `/ask`. The block repeats
+ * on every page, so the reader gets it on the home page only, and its answers
+ * are stored once, citing that page. The home page is `/`, or the page the
+ * reader names as the home page with `SITE_INDEX_HOME_HEADER` when `/`
+ * redirects there. Any other requester gets the block on every page.
+ */
+export function openingFor(
+  config: GatewayConfig,
+  page: URL,
+  userAgent: string | null,
+  homePageRead = false,
+): string | undefined {
+  if (ownRequestMark(userAgent).siteIndex && page.pathname !== '/' && !homePageRead) {
+    return undefined
+  }
+  return openingBlock(config, page)
 }
 
 function atEnd(markdown: string, block: string): string {

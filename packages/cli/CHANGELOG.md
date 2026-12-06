@@ -4,6 +4,13 @@ Notable changes to the `rebilder` command-line tool. Exit codes are a stable con
 
 ## Unreleased
 
+## 0.7.0 (2026-12-06)
+
+- `rebilder init` writes a config with `pages: true`, so every page gets a Markdown copy made from the page your site already serves. Set your store id, mount the snippet and deploy. `sources` is now optional: add a resolver for a page whose copy should say more than the page does. Needs `@rebilder/gateway` 0.9.0 or later. The Shopify scaffold is unchanged.
+- The generated config answers questions at `/ask` once `REBILDER_API_KEY` is set. The answers come from your own pages. Rebilder reads them after your site confirms the connection, and keeps its copy current. Remove the `ask` line to leave it off. The Shopify scaffold has no `ask` line.
+- The Nuxt scaffold also hands the gateway a question posted to the ask path. It checks with `isAskRoute` first, so a `POST` anywhere else, or any `POST` while the key is unset, stays with your own routes and keeps its body.
+- `--out` creates the folder it names when your project does not have it yet, so `rebilder init --out lib/gateway-config.ts` works in a project with no `lib/` folder.
+
 ## 0.6.0 (2026-11-30)
 
 - Run `rebilder docs-check <url>` to find install, code sample, credential and readability issues that can stop a coding agent from following your docs. Use `--json --fail-on-blocking` to make the check part of CI.

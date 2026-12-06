@@ -179,7 +179,7 @@ export async function generateLlmsTxt(
 export async function sourceSections(config: GatewayConfig, base: URL): Promise<LlmsTxtSection[]> {
   const sections: LlmsTxtSection[] = []
 
-  const catalog = await callSource(config.sources.catalog, base)
+  const catalog = await callSource(config.sources?.catalog, base)
   if (catalog !== null && catalog.length > 0) {
     sections.push({
       title: 'Products',
@@ -190,7 +190,7 @@ export async function sourceSections(config: GatewayConfig, base: URL): Promise<
     })
   }
 
-  const collection = await callSource(config.sources.collection, base)
+  const collection = await callSource(config.sources?.collection, base)
   if (collection !== null && Array.isArray(collection.items) && collection.items.length > 0) {
     sections.push({
       title: 'Pages',
@@ -201,7 +201,7 @@ export async function sourceSections(config: GatewayConfig, base: URL): Promise<
     })
   }
 
-  const policies = await callSource(config.sources.policies, base)
+  const policies = await callSource(config.sources?.policies, base)
   if (policies !== null && policies.length > 0) {
     sections.push({
       title: 'Policies',

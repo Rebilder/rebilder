@@ -18,6 +18,7 @@ export type {
   GatewayDecision,
   GatewayNotFound,
   GatewayOpening,
+  GatewayPages,
   GatewayPath,
   GatewaySources,
   GatewayVerification,
@@ -28,6 +29,13 @@ export type {
 } from './core/types'
 export { classifyRequest } from './core/classify'
 export { handleRequest } from './core/handle'
+export type { GatewayRuntime } from './core/handle'
+// `config.pages`: a markdown copy of every page, made from the page the site
+// serves. `htmlToDocument` is the conversion on its own, for a resolver, a
+// build step or a test. The reader types are for writing an adapter.
+export { htmlToDocument } from './core/page'
+export type { PageCopy } from './core/page'
+export type { PageReader, PageRuntime } from './core/pages'
 // Agent access control (Phase 3). `compileAccessPolicy` is exported so a host
 // can validate a policy where it is AUTHORED — a Console that shows "3 rules
 // rejected, here is why" beats one that saves a policy and silently enforces
@@ -64,6 +72,9 @@ export { markdownAlternate } from './core/negotiation'
 export { OPENING_MAX_BYTES, renderOpening } from './core/opening'
 export { generateSitemapMd, type SitemapMdOptions } from './core/sitemap-md'
 export { markdownNotFoundResponse } from './core/not-found'
+// The connector that forwards `config.ask` questions to Rebilder's service.
+export { createRebilderAsk } from './ask/rebilder'
+export type { RebilderAskOptions } from './ask/rebilder'
 
 // Re-exported dependency types, so merchants can type their source resolvers
 // and event sinks with only @rebilder/gateway installed. (agent-detect,

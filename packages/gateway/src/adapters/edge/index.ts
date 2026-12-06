@@ -29,11 +29,17 @@
  * where a network call happens, and only on the NON-markdown path — the
  * origin pass-through that would occur without the worker anyway. The
  * markdown path stays pure compute.
+ *
+ * With `config.pages`, a markdown request no source answers reads the page
+ * the same way a pass-through would be served (`options.fallback`, else
+ * `fetch`) and serves a copy of it. The read carries no cookie and no
+ * authorization.
  */
 
 import { handleRequest } from '../../core/handle'
 import { withNegotiationHeaders } from '../../core/negotiation'
 import { withMarkdownNotFound } from '../../core/not-found'
+import type { PageReader } from '../../core/pages'
 import type { GatewayConfig } from '../../core/types'
 
 export interface GatewayFetchHandlerOptions {
@@ -61,10 +67,14 @@ export function createGatewayFetchHandler(
   options: GatewayFetchHandlerOptions = {},
 ): (req: Request) => Promise<Response> {
   const { fallback } = options
+  // `config.pages` reads a page through the same door a pass-through leaves
+  // by, so it reaches exactly what this handler already reaches.
+  const read: PageReader = (pageRequest) =>
+    fallback !== undefined ? fallback(pageRequest) : fetch(pageRequest)
   return async (req: Request): Promise<Response> => {
     let response: Response | null = null
     try {
-      response = await handleRequest(req, config)
+      response = await handleRequest(req, config, { pages: { read } })
     } catch {
       response = null // contained: a gateway failure serves the origin, not a 500
     }

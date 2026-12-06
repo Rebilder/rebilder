@@ -1,3 +1,4 @@
+import { pagesNeedOrigin, pagesOptions } from './pages'
 import type { GatewayConfig, SourceKind } from './types'
 
 export interface GatewayDiagnostic {
@@ -36,7 +37,48 @@ export function inspectGatewayConfig(config: GatewayConfig): GatewayConfigReport
       nextStep: 'Set storeId to the identifier used by your event destination.',
     })
   }
-  if (sources.length === 0) {
+  const pages = pagesOptions(config)
+  if (pages !== null) {
+    checks.push({
+      code: 'pages-configured',
+      level: 'ok',
+      message: 'Every page has a markdown copy, made from the page your site serves.',
+      nextStep: 'Test a real page URL with Accept: text/markdown to read its copy.',
+    })
+    if (pages.origin !== undefined && !isHttpOrigin(pages.origin)) {
+      checks.push({
+        code: 'pages-origin-invalid',
+        level: 'error',
+        message: 'pages.origin must be an http or https address.',
+        nextStep: 'Set pages.origin to your site address, such as https://www.example.com.',
+      })
+    } else if (pagesNeedOrigin(config)) {
+      checks.push({
+        code: 'pages-origin-unset',
+        level: 'info',
+        message: 'No address is set to read your pages from.',
+        nextStep:
+          'Nothing to do on Vercel, with the fetch middleware or the edge handler, with next start, or behind a reverse proxy on the same machine. Anywhere else, set pages.origin to your site address.',
+      })
+    }
+    for (const [name, value] of [
+      ['timeoutMs', pages.timeoutMs],
+      ['cacheSeconds', pages.cacheSeconds],
+      ['maxBytes', pages.maxBytes],
+    ] as const) {
+      if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+        checks.push({
+          code: `pages-${name.toLowerCase()}-invalid`,
+          level: 'error',
+          message: `pages.${name} must be a finite number that is not negative.`,
+          nextStep: `Remove pages.${name} to use the default.`,
+        })
+      }
+    }
+  }
+  if (sources.length === 0 && pages !== null) {
+    // Nothing to connect: the pages themselves are the source.
+  } else if (sources.length === 0) {
     checks.push({
       code: 'sources-missing',
       level: typeof config.protocols === 'function' ? 'info' : 'warning',
@@ -126,6 +168,16 @@ export function inspectGatewayConfig(config: GatewayConfig): GatewayConfigReport
     })
   }
   return { valid: !checks.some((check) => check.level === 'error'), sources, checks }
+}
+
+function isHttpOrigin(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:'
+  } catch {
+    return false
+  }
 }
 
 /** Inspect an existing response to an explicit markdown test request.

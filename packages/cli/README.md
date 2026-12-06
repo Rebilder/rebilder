@@ -25,7 +25,7 @@ result. See [the contract below](#zero-telemetry).
 1. Choose an important product, service or location page and run `npx rebilder check <url>`.
 2. Read **Your next steps** before the technical detail. Missing core facts are heuristic observations from this capture, so check your page and business records before changing them.
 3. Share the report with `npx rebilder check <url> --format markdown --out review.md`. The report includes recommended work and the evidence behind the score.
-4. If you need a website connection, run `npx rebilder init` in your project. It prepares a configuration scaffold; your developer still needs to connect real data, review the integration and deploy it.
+4. To give every page a Markdown copy, run `npx rebilder init` in your project. It writes the configuration for your framework; your developer reviews it, mounts it and deploys.
 5. After the website changes, rerun the check and use `npx rebilder diff <url>` to compare customer and assistant responses.
 
 The report helps you improve the captured page. Connect current business records when adding prices, service areas and policies, then verify the updated response.
@@ -128,7 +128,7 @@ page kind: product (high confidence, heuristic)
 Your next steps
   • The expected core business details were detected (heuristic). Review their accuracy against your current products, services and policies.
   • Start with: Serve a machine representation on Accept negotiation. Return Markdown, plain text or JSON with a matching Content-Type when the request asks for one, and keep the same URL. This is the single largest recoverable block in ARS, and it is also what makes Vary: Accept and the substance-parity check scoreable at all.
-  • To connect your existing information, run rebilder init in your project. Review the generated configuration and connect your real data before deployment.
+  • To give every page a Markdown copy, run rebilder init in your project. Review the generated configuration and deploy.
   • After updating your site, run rebilder check <url> again. Export --format markdown --out review.md to share the findings with your team.
   • This scan measures page readability; it does not measure customer demand, AI recommendations or sales.
 
@@ -365,7 +365,7 @@ page we never scored is an `<error>`.
       <property name="notice" value="ARS measures format and retrievability. It does not measure whether the facts are true, or whether any assistant cites this page."/>
       <property name="url" value="https://basecamp-supply.example/products/alpine-trail-pack-28l"/>
       <property name="generatedAt" value="2026-08-05T00:00:00.000Z"/>
-      <property name="tool" value="rebilder 0.6.0"/>
+      <property name="tool" value="rebilder 0.7.0"/>
       <property name="specVersion" value="0.3.0"/>
       <property name="rulesetHash" value="1d07a1223b3460c3b4d37669c0970d67e9f7e60f121d861201e73dafc9b544b0"/>
       <property name="corpusHash" value="e88662472394316deb404ff02cde136b26a08a54439c52dcd299d80bc8fd9f9e"/>
@@ -402,15 +402,23 @@ It makes no network request and reads nothing outside the working directory.
 Each scaffold links its full guide on
 [rebilder.com/docs/adapters](https://rebilder.com/docs/adapters/frameworks).
 
-The scaffold is a skeleton with `TODO`s, not a working config: the resolvers
-return **your** source of truth, and every substantive value on a rendered page
-comes from those fields. The gateway never invents one.
+The config sets `pages: true`, so every page gets a Markdown copy made from the
+page your site already serves. Set your store id, mount the snippet and deploy.
+Add a resolver under `sources` for a page whose copy should say more than the
+page does: every value it states comes from the fields you return. The gateway
+never invents one. The Shopify scaffold has no `pages` line.
 
 Reporting is wired in. The generated config sends agent visits to your
 Rebilder Console from your own server once you install `@rebilder/events` and
 set `REBILDER_STORE_ID` and `REBILDER_API_KEY`. A free account provides both at
 [rebilder.com/console/install](https://rebilder.com/console/install). Without
 the key, the config sends nothing. `init` itself still makes no request.
+
+Answers are wired in too. With the same key set, your site answers questions
+at `/ask` from its own pages, with the page each answer came from. Rebilder
+reads the pages once your site confirms the connection, and keeps its copy
+current. Remove the `ask` line to leave it off. The Shopify scaffold has no
+`ask` line. See [rebilder.com/docs/ask](https://rebilder.com/docs/ask).
 
 ---
 

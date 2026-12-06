@@ -35,9 +35,9 @@
  */
 
 import { askInvitation, withAskInvitation } from '../../core/ask'
-import { openingBlock, withOpening } from '../../core/opening'
+import { isHomePageRead, openingFor, withOpening } from '../../core/opening'
 import { classifyRequest } from '../../core/classify'
-import { buildEvent, emitEvent } from '../../core/events'
+import { buildEvent, emitEvent, ownRequestMark } from '../../core/events'
 import { handleRequest, accessRuntimeFor } from '../../core/handle'
 import { evaluateAccess, accessDeniedResponse } from '../../core/access'
 import { jsonErrorResponse, stripPathPrefix } from '../../core/http'
@@ -47,6 +47,25 @@ import { markdownResponse, resolveMarkdownWithSource } from '../../core/render'
 import { generateSitemapMd, type SitemapMdOptions } from '../../core/sitemap-md'
 import { applyVerification, verifyProtocolRequest } from '../../core/verification'
 import type { GatewayConfig } from '../../core/types'
+
+/**
+ * Where `config.pages` reads this site's pages from when Next runs its own
+ * server (`next start`, `next dev`, a standalone build): the address that
+ * server is listening on, which Next records for its own workers. It is the
+ * server's word about itself and never the client's. On Vercel there is no
+ * such server and the request's own host is used (core/pages.ts).
+ */
+function ownServerOrigin(): string | undefined {
+  try {
+    const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+      ?.env
+    if (env === undefined || env['VERCEL'] === '1') return undefined
+    const origin = env['__NEXT_PRIVATE_ORIGIN']
+    return typeof origin === 'string' && origin !== '' ? origin : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Build the middleware/proxy entry point.
@@ -103,7 +122,12 @@ export function createGatewayProxy(
   fallthrough?: (req: Request) => Response | Promise<Response>,
 ): (req: Request) => Promise<Response | null> {
   return async (req: Request) => {
-    const served = await handleRequest(req, config)
+    const origin = ownServerOrigin()
+    const served = await handleRequest(
+      req,
+      config,
+      origin === undefined ? undefined : { pages: { origin } },
+    )
     if (served !== null) return served
     if (fallthrough === undefined) return null
     return withNegotiationHeaders(await fallthrough(req), config, new URL(req.url), req)
@@ -179,7 +203,7 @@ export function createGatewayRouteHandler(
         url: url.href,
         accept: req.headers.get('accept') ?? undefined,
         referrer: req.headers.get('referer') ?? undefined,
-        diagnostic: req.headers.get('user-agent')?.startsWith('rebilder-install-check/') === true,
+        ...ownRequestMark(req.headers.get('user-agent')),
         path: 'markdown',
         profile: resolution?.profile,
         source: resolution?.source ?? 'none',
@@ -190,13 +214,17 @@ export function createGatewayRouteHandler(
     if (resolution === null) {
       return jsonErrorResponse(404, 'not_found', 'No gateway source matched this path.')
     }
+    const userAgent = req.headers.get('user-agent')
+    const readerRead = ownRequestMark(userAgent).siteIndex
     return markdownResponse(
       withOpening(
-        withAskInvitation(resolution.markdown, askInvitation(config, url)),
-        openingBlock(config, url),
+        withAskInvitation(resolution.markdown, readerRead ? undefined : askInvitation(config, url)),
+        openingFor(config, url, userAgent, isHomePageRead(req)),
       ),
       undefined,
       resolution.profile,
+      // The reader's copy differs by User-Agent, so no shared cache may keep it.
+      readerRead ? { privateNoStore: true } : undefined,
     )
   }
 }

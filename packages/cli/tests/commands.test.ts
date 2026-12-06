@@ -282,15 +282,87 @@ describe('init', () => {
     expect(scaffold.notes.join(' ')).toContain('Without the key, nothing is sent.')
   })
 
-  it('the scaffold is a skeleton with TODOs, not a working config', async () => {
+  it.each(FRAMEWORKS.filter((framework) => framework !== 'shopify'))('the %s scaffold wires answers at /ask to the key', async (framework) => {
+    const scaffold = await runInit(
+      { name: 'init', framework, format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    expect(scaffold.contents).toContain(
+      "import { createRebilderAsk, type GatewayConfig } from '@rebilder/gateway'",
+    )
+    expect(scaffold.contents).toMatch(
+      /^ {2}ask: createRebilderAsk\(\{ apiKey \}\),$/m,
+    )
+    expect(scaffold.notes.join('\n')).toContain('your site answers questions at `/ask`')
+  })
+
+  it('the shopify scaffold has no ask line, as it has no pages line', async () => {
+    const scaffold = await runInit(
+      { name: 'init', framework: 'shopify', format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    expect(scaffold.contents).toContain("import type { GatewayConfig } from '@rebilder/gateway'")
+    expect(scaffold.contents).not.toContain('createRebilderAsk')
+    expect(scaffold.contents).not.toContain('pages: true')
+    expect(scaffold.notes.join('\n')).not.toContain('/ask')
+  })
+
+  it('the scaffold covers every page out of the box, and marks what is still yours to set', async () => {
     const fake = createFakeRuntime({ files: { 'next.config.ts': '' } })
     await runCli(['init', '--out', 'lib/gateway-config.ts'], fake.runtime)
     const written = fake.written.get('lib/gateway-config.ts') ?? ''
-    expect(written).toContain('TODO')
+    // Every page gets a copy with nothing to write.
+    expect(written).toMatch(/^ {2}pages: true,$/m)
+    // The store id is still the merchant's to set.
+    expect(written).toContain('TODO-your-store-id')
     expect(written).toContain('createGatewayProxy')
     expect(written).toContain('GatewayConfig')
+    expect(fake.stdout()).toContain('gives every page a Markdown copy')
     // self-hosted serving, restated in the file the merchant is about to read.
     expect(fake.stdout()).toContain('SDK serves without a Rebilder account or subscription')
+  })
+})
+
+describe('init: pages', () => {
+  const scaffoldFor = (framework: string) =>
+    runInit({ name: 'init', framework, format: 'pretty', out: null }, createFakeRuntime().runtime)
+
+  it.each(FRAMEWORKS.filter((name) => name !== 'shopify'))(
+    'the %s scaffold turns on a copy of every page',
+    async (framework) => {
+      const scaffold = await scaffoldFor(framework)
+      expect(scaffold.contents).toMatch(/^ {2}pages: true,$/m)
+      expect(scaffold.notes.join(' ')).toContain('gives every page a Markdown copy')
+    },
+  )
+
+  it('the shopify scaffold has no pages line: the app proxy does not render the storefront', async () => {
+    const scaffold = await scaffoldFor('shopify')
+    expect(scaffold.contents).not.toContain('pages:')
+    expect(scaffold.notes.join(' ')).not.toContain('pages: true')
+  })
+
+  it.each(['node', 'remix', 'nuxt'])('the %s scaffold says when to set the site address', async (framework) => {
+    const scaffold = await scaffoldFor(framework)
+    expect(scaffold.notes.join(' ')).toContain('pages: { origin: "https://www.example.com" }')
+  })
+
+  it('the nuxt scaffold passes a POST to the gateway only when the ask path takes it', async () => {
+    const scaffold = await scaffoldFor('nuxt')
+    // The gateway's own matcher: the configured askPath, any letter case, a
+    // trailing slash, and nothing at all without a live `ask` hook.
+    expect(scaffold.contents).toContain(
+      "// import { handleRequest, isAskRoute, negotiationHeaders } from '@rebilder/gateway/fetch'",
+    )
+    expect(scaffold.contents).toContain(
+      "//   if (!page && !isAskRoute(gatewayConfig, event.method, url)) return",
+    )
+    expect(scaffold.contents).not.toContain("url.pathname === '/ask'")
+  })
+
+  it('the next scaffold needs no site address', async () => {
+    const scaffold = await scaffoldFor('next')
+    expect(scaffold.notes.join(' ')).not.toContain('origin')
   })
 })
 

@@ -187,13 +187,12 @@ export async function resolveMarkdownWithSource(
   url: URL,
   config: GatewayConfig,
 ): Promise<MarkdownResolution | null> {
-  const { sources } = config
+  const sources = config.sources ?? {}
   const timeoutMs = config.sourceTimeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS
   const routed = routeKind(sources, url)
   const runs = (kind: SourceKind): boolean => routed === null || routed === kind
   // Select once per resolution. A failing merchant getter falls back locally.
-  let profile: unknown = BASELINE_PROFILE
-  try { profile = typeof config.compatibilityProfile === 'function' ? config.compatibilityProfile() : config.compatibilityProfile } catch { /* baseline */ }
+  const profile = selectedProfile(config)
   const resolved = (
     source: SourceKind,
     markdown: string | null,
@@ -269,6 +268,71 @@ export async function resolveMarkdownWithSource(
   }
 
   return null
+}
+
+/** The compatibility profile the config selects. A failing getter means the baseline. */
+function selectedProfile(config: GatewayConfig): unknown {
+  try {
+    return typeof config.compatibilityProfile === 'function'
+      ? config.compatibilityProfile()
+      : config.compatibilityProfile
+  } catch {
+    return BASELINE_PROFILE
+  }
+}
+
+/**
+ * Render the copy of a page that `config.pages` read from the site
+ * (core/pages.ts). The document goes through the same renderer, byte budget,
+ * compatibility profile and frontmatter as one a `document` source returned,
+ * so a copy made from the page and a copy made from a source read alike.
+ * Null when rendering fails; the caller serves the site's own response.
+ */
+export function renderPageMarkdown(
+  document: DocumentSource,
+  url: URL,
+  config: GatewayConfig,
+): { markdown: string; profile: CompatibilityProfile } | null {
+  const pages = typeof config.pages === 'object' && config.pages !== null ? config.pages : undefined
+  const maxBytes = pages?.maxBytes ?? config.maxBytes
+  const rendered = renderSafely(() =>
+    renderDocumentMarkdown(document, maxBytes === undefined ? undefined : { maxBytes }),
+  )
+  if (rendered === null) return null
+  const markdown = withoutBlankRuns(rendered)
+  const rendering = applyCompatibilityProfile(markdown, selectedProfile(config), {
+    canonicalUrl: url.href,
+    maxBytes,
+  })
+  return {
+    ...rendering,
+    markdown: withFrontmatter(rendering.markdown, url, config, () => ({
+      title: document.title,
+      description: documentDescription(document),
+      lastUpdated: document.updated,
+    })),
+  }
+}
+
+/**
+ * One blank line between blocks, never two. A page's opening paragraph is a
+ * section with no heading, and the renderer leaves an extra blank line after a
+ * one-line one. Lines inside a fenced code block are left exactly as they are.
+ */
+function withoutBlankRuns(markdown: string): string {
+  const out: string[] = []
+  let fence: string | null = null
+  for (const line of markdown.split('\n')) {
+    if (fence !== null) {
+      if (line.startsWith(fence)) fence = null
+    } else if (line.startsWith('```') || line.startsWith('~~~')) {
+      fence = line.startsWith('~~~~') ? '~~~~' : line.slice(0, 3)
+    } else if (line === '' && out.length > 0 && out[out.length - 1] === '') {
+      continue
+    }
+    out.push(line)
+  }
+  return out.join('\n')
 }
 
 /** render-md renders at most this many facts; a fact past it is not in the body. */
@@ -398,6 +462,11 @@ export interface MarkdownResponseOptions {
    * reading negotiated markdown can discover the live query endpoint.
    */
   askPath?: string
+  /**
+   * The page asks search engines not to index it, so its copy says the same
+   * (`X-Robots-Tag: noindex`). Set for copies `config.pages` made.
+   */
+  noindex?: boolean
 }
 
 export function markdownResponse(
@@ -414,6 +483,9 @@ export function markdownResponse(
   }
   if (options?.privateNoStore === true) {
     headers['cache-control'] = 'private, no-store'
+  }
+  if (options?.noindex === true) {
+    headers['x-robots-tag'] = 'noindex'
   }
   if (profile) {
     headers['x-rebilder-profile'] = `${profile.id}@${profile.version}`

@@ -111,8 +111,12 @@ export interface GatewayConfig {
 
   /** Merchant store identifier; stamped on every emitted event. */
   storeId: string
-  /** Wiring to the merchant's source of truth. */
-  sources: GatewaySources
+  /**
+   * Wiring to the merchant's source of truth. Optional: with `pages` on, a
+   * page with no source gets its copy from the page the site already serves,
+   * and a source is how a page says more than that.
+   */
+  sources?: GatewaySources
   /**
    * Event sink for the observation layer (@rebilder/events RebilderEventV0).
    * Fire-and-forget: the gateway never awaits it, sync throws and async
@@ -259,13 +263,21 @@ export interface GatewayConfig {
    * after `config.access` enforcement, extracting `q`/`query` from the URL or
    * `{ query }` from a JSON POST body. Returning `null` or throwing falls
    * through to the merchant's site; internal `x-rebilder-intent-*` headers are
-   * read into the emitted event and stripped from the wire response.
+   * read into the emitted event and stripped from the wire response. The Node
+   * middleware reads the body of a `POST` to the ask path before the hook
+   * runs, so a `POST` that falls through reaches the site's own route with its
+   * body already read: a hook there answers every `POST` itself.
+   *
+   * The third argument names the ask path in use (`askPath`, or `'/ask'`), so
+   * a hook can say where it answers. A hook may ignore it. The hook
+   * `createRebilderAsk` returns also gets Rebilder's request to confirm the
+   * connection at `/ask` when `askPath` names another address.
    *
    * Like `protocols`, this is a hook rather than a package dependency so
    * `@rebilder/gateway` stays zero-external-dep and independent of any ask
    * engine implementation.
    */
-  ask?: (req: Request, query: string) => Promise<Response | null>
+  ask?: (req: Request, query: string, context?: { askPath: string }) => Promise<Response | null>
   /**
    * Path served by `config.ask` and advertised via
    * `Link: <askPath>; rel="service-desc"; type="application/json"` on
@@ -276,7 +288,7 @@ export interface GatewayConfig {
   askPath?: string
   /**
    * When `true` and an ask endpoint is advertised (`config.ask` or
-   * `config.askPath`), every markdown copy carries one sentence saying the
+   * `config.askPath`), every markdown copy carries one line saying the
    * site answers questions, with the address to send one to:
    *
    * `This site answers questions directly. Ask at
@@ -318,6 +330,82 @@ export interface GatewayConfig {
    * canonical HTML. Default `false`.
    */
   interceptSearch?: boolean
+  /**
+   * A markdown copy of every page, with nothing to write. When an agent asks
+   * for markdown at a URL none of your `sources` answers, the gateway reads
+   * the page your site already serves, keeps its headings, text, lists, tables
+   * and links, leaves out the menus, scripts and styling, and serves that.
+   * The words are your page's own; nothing is rewritten or added.
+   *
+   * `true` turns it on with the defaults. Pass a {@link GatewayPages} object
+   * to choose which pages, how long a copy is kept, or where pages are read
+   * from. Default off: a site that does not set it behaves exactly as before.
+   *
+   * A source always wins. Wire one for a page whose copy should say more than
+   * the page does, or lead with different facts.
+   *
+   * The first request for a page waits while your site renders it once; a
+   * copy that is the same for every visitor is then kept in memory (five
+   * minutes by default). A page that is missing, is not HTML, is filled in by
+   * JavaScript after it loads, or takes longer than `timeoutMs` has no copy,
+   * and the request is served by your site as it is today.
+   */
+  pages?: boolean | GatewayPages
+}
+
+/** How `config.pages` reads and keeps your pages. Every field is optional. */
+export interface GatewayPages {
+  /**
+   * Your site's own address, such as `https://www.example.com`. Pages are read
+   * from here.
+   *
+   * You can leave it out on Vercel (for the domain Vercel names as the
+   * project's own), with the fetch middleware and the edge handler, with
+   * `next start`, and behind a reverse proxy on the same machine: there the
+   * gateway already knows a safe address. Set it anywhere else, and on Vercel
+   * when the project serves the same pages on a second domain. The gateway
+   * never reads from an address a request names, so without a safe one it
+   * serves no copy.
+   */
+  origin?: string
+  /**
+   * Return `false` for a URL that should have no copy. Called only for a
+   * markdown request no source answered. Pure and synchronous. A throw counts
+   * as `false`.
+   *
+   * Files (`.png`, `.pdf`, `.json`) and the paths `/api/`, `/_next/`,
+   * `/_nuxt/`, `/.well-known/` and `/cdn-cgi/` are always left out.
+   */
+  include?: (url: URL) => boolean
+  /** How long to wait for your site to render a page, in milliseconds. Default 5000. */
+  timeoutMs?: number
+  /**
+   * How long a copy is kept in memory, in seconds. Default 300. `0` reads the
+   * page on every request.
+   *
+   * Only a copy that is the same for every visitor is kept. One made from a
+   * response marked `private` or `no-store`, or one that sets a cookie, is
+   * not. Neither is one the fetch middleware made from the page it rendered
+   * for the visitor's own request, or one read from the server's own address;
+   * set `origin` on such a server and copies are kept.
+   */
+  cacheSeconds?: number
+  /**
+   * Size budget for a copy, in UTF-8 bytes. Default: `maxBytes`, then
+   * render-md's 5120. A longer page is cut from the end.
+   */
+  maxBytes?: number
+  /**
+   * Your own way to fetch a page, in place of the global `fetch`: a service
+   * binding, an internal address, a cache you already keep. It is called with
+   * a GET for the page that carries no cookie and no authorization. Return
+   * the page's HTML response.
+   *
+   * The request is addressed to `origin`, never to the host a visitor named.
+   * With no `origin` it is addressed to `https://page.invalid`, so set
+   * `origin` when your function sends the request over the network.
+   */
+  fetch?: (request: Request) => Response | Promise<Response>
 }
 
 /**

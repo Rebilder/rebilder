@@ -41,6 +41,7 @@
  * stream.
  */
 
+import { isAskRoute, MAX_ASK_BODY_BYTES } from '../../core/ask'
 import { handleRequest } from '../../core/handle'
 import { applyNegotiationHeaders } from '../../core/negotiation'
 import type { GatewayConfig } from '../../core/types'
@@ -59,8 +60,23 @@ export interface NodeRequestLike {
   headers: Record<string, string | string[] | undefined>
   /** Express: 'http' | 'https' (respects app trust-proxy settings). */
   protocol?: string
-  /** TLS sockets expose `encrypted: true`; plain sockets omit it. */
-  socket?: { encrypted?: boolean }
+  /**
+   * TLS sockets expose `encrypted: true`; plain sockets omit it.
+   * `localAddress` and `localPort` are where this server took the connection.
+   */
+  socket?: { encrypted?: boolean; localAddress?: string; localPort?: number }
+  /**
+   * Express body parsers: the body they already read (an object, a string or
+   * a Buffer). Read only for a question posted to the ask path, and only when
+   * the request stream has already been read to its end.
+   */
+  body?: unknown
+  /** Node streams: true once the body has been read to its end. */
+  readableEnded?: boolean
+  /** Node streams: how the ask path's posted body is read when nothing has read it yet. */
+  on?(event: string, listener: (...args: unknown[]) => void): unknown
+  removeListener?(event: string, listener: (...args: unknown[]) => void): unknown
+  resume?(): unknown
 }
 
 /** Structural subset of `http.ServerResponse` the adapter writes to. */
@@ -123,14 +139,22 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
  * - Headers: every defined Node header is appended; repeated (array) headers
  *   are appended per value, which the Headers class combines per the HTTP
  *   spec — classification sees the same header text either way.
- * - No body: the gateway negotiates GET-shaped page requests; classification
- *   and source resolution read only URL + headers.
+ * - Body: only the `body` passed in, and never on GET or HEAD. Pages are
+ *   negotiated from the URL and headers alone; the middleware reads a body
+ *   only for a question posted to the ask path, at most `MAX_ASK_BODY_BYTES`
+ *   and one byte more, and passes it here. With a body, `content-length` and
+ *   `transfer-encoding` are left off, because they describe the bytes on the
+ *   wire, not the body given.
  *
  * Exported for reuse — anything that wants core `handleRequest` semantics
  * against a Node request (custom servers, other frameworks' raw req) can
  * build the Request the same way the middleware does.
  */
-export function toWebRequest(nodeReq: NodeRequestLike, options: ToWebRequestOptions = {}): Request {
+export function toWebRequest(
+  nodeReq: NodeRequestLike,
+  options: ToWebRequestOptions = {},
+  body?: string | Uint8Array,
+): Request {
   const host = firstHeaderValue(nodeReq.headers['host']) ?? options.fallbackHost ?? 'localhost'
 
   let protocol: 'http' | 'https'
@@ -185,10 +209,187 @@ export function toWebRequest(nodeReq: NodeRequestLike, options: ToWebRequestOpti
     }
   }
 
+  const method = nodeReq.method ?? 'GET'
+  const upper = method.toUpperCase()
+  if (body === undefined || upper === 'GET' || upper === 'HEAD') {
+    return new Request(resolved, { method, headers })
+  }
+  headers.delete('content-length')
+  headers.delete('transfer-encoding')
   return new Request(resolved, {
-    method: nodeReq.method ?? 'GET',
+    method,
     headers,
+    body: typeof body === 'string' ? body : new Uint8Array(body),
   })
+}
+
+const encoder = new TextEncoder()
+
+/**
+ * The body of a question posted to the ask path, at most `maxBytes` of it, or
+ * null when there is none to read.
+ *
+ * - Nothing has read the stream yet (Fastify's `req.raw`, Express with no
+ *   body parser in front): read it here, up to `maxBytes`. Past that, the rest
+ *   is dropped and the first `maxBytes` are returned, so the gateway can tell
+ *   the asker the question is too long.
+ * - A body parser read it first (`express.json()`, `express.text()`,
+ *   `express.raw()`): use what it left on `req.body`. When
+ *   `express.urlencoded()` took apart JSON sent as a form, put it back
+ *   together (`formSplitJson`).
+ *
+ * Never throws and never leaves the request hanging: an error or a closed
+ * connection gives null.
+ */
+function readAskBody(
+  nodeReq: NodeRequestLike,
+  maxBytes: number,
+): Promise<string | Uint8Array | null> {
+  const stream = nodeReq
+  if (typeof stream.on !== 'function' || stream.readableEnded === true) {
+    return Promise.resolve(parsedBody(nodeReq.body, maxBytes, isFormEncoded(nodeReq)))
+  }
+  return new Promise((resolve) => {
+    const chunks: Uint8Array[] = []
+    let size = 0
+    let settled = false
+    const finish = (value: Uint8Array | null): void => {
+      if (settled) return
+      settled = true
+      stream.removeListener?.('data', onData)
+      stream.removeListener?.('end', onEnd)
+      stream.removeListener?.('error', onFail)
+      stream.removeListener?.('close', onFail)
+      resolve(value)
+    }
+    const onData = (chunk: unknown): void => {
+      const bytes =
+        typeof chunk === 'string'
+          ? encoder.encode(chunk)
+          : chunk instanceof Uint8Array
+            ? chunk
+            : null
+      if (bytes === null || bytes.byteLength === 0) return
+      const room = maxBytes - size
+      chunks.push(bytes.byteLength > room ? bytes.subarray(0, room) : bytes)
+      size += Math.min(room, bytes.byteLength)
+      if (size >= maxBytes) {
+        finish(concat(chunks, size))
+        // Let the rest flow past unread, as Node does for a body nobody reads.
+        stream.resume?.()
+      }
+    }
+    const onEnd = (): void => finish(concat(chunks, size))
+    const onFail = (): void => finish(null)
+    stream.on?.('data', onData)
+    stream.on?.('end', onEnd)
+    stream.on?.('error', onFail)
+    stream.on?.('close', onFail)
+  })
+}
+
+function isFormEncoded(nodeReq: NodeRequestLike): boolean {
+  const raw = nodeReq.headers['content-type']
+  const type = Array.isArray(raw) ? raw[0] : raw
+  return (
+    typeof type === 'string' &&
+    type.split(';')[0]!.trim().toLowerCase() === 'application/x-www-form-urlencoded'
+  )
+}
+
+/**
+ * The JSON a form parser took apart. `curl -d '{"query":"..."}'` sends JSON
+ * marked as a form, and `express.urlencoded()` turns it into
+ * `{ '{"query":"..."}': '' }`, splitting it again at any `&` or `=` inside.
+ * Joining the pairs back gives the JSON that was sent, except that the parser
+ * has already turned each `+` into a space and decoded each `%xx` (`qs`
+ * leaves a piece that also holds a stray `%` as it was), and an `=` at the end
+ * of a piece is gone. `qs` (`extended: true`) also drops a piece
+ * with no name before its `=`, one named `__proto__`, and, unless
+ * `allowPrototypes` is on, one named after an `Object` method such as
+ * `toString`. Null when the pairs do not make a JSON object, such as an
+ * ordinary form's `{ query: '...' }`.
+ *
+ * Also null when the order of the pieces is lost. A piece the text holds more
+ * than once comes back once, as an array, where it first appeared, and a piece
+ * that is a whole number is listed before all the others. Joined back, either
+ * could put the question's words in another order, so the hook gets no
+ * question rather than a different one.
+ */
+function formSplitJson(body: object): string | null {
+  const parts: string[] = []
+  for (const [name, value] of Object.entries(body)) {
+    if (typeof value !== 'string') return null
+    parts.push(value === '' ? name : `${name}=${value}`)
+  }
+  const text = parts.join('&')
+  if (!text.trimStart().startsWith('{')) return null
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? text : null
+  } catch {
+    return null
+  }
+}
+
+function parsedBody(
+  body: unknown,
+  maxBytes: number,
+  formEncoded: boolean,
+): string | Uint8Array | null {
+  if (body === undefined || body === null) return null
+  if (body instanceof Uint8Array) return body.subarray(0, maxBytes)
+  let text: string
+  if (typeof body === 'string') {
+    text = body
+  } else if (typeof body === 'object') {
+    try {
+      text = (formEncoded ? formSplitJson(body) : null) ?? JSON.stringify(body)
+    } catch {
+      return null
+    }
+  } else {
+    return null
+  }
+  const bytes = encoder.encode(text)
+  return bytes.byteLength > maxBytes ? bytes.subarray(0, maxBytes) : text
+}
+
+function concat(chunks: readonly Uint8Array[], size: number): Uint8Array {
+  const all = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    all.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return all
+}
+
+/**
+ * This server's own address, for `config.pages` to read a page from, or
+ * undefined when there is no safe one.
+ *
+ * Taken from the socket, so it is where the connection really arrived and not
+ * what a header says. Only a loopback address over plain HTTP counts: that is
+ * a server behind a reverse proxy on the same machine, or one on a developer's
+ * laptop, and a request sent back to it arrives exactly as the visitor's own
+ * did. A server reached on a network address (a container, a platform that
+ * terminates TLS elsewhere) sets `pages.origin` instead.
+ */
+function ownServerOrigin(req: NodeRequestLike): string | undefined {
+  const socket = req.socket
+  if (socket === undefined || socket.encrypted === true) return undefined
+  const { localAddress, localPort } = socket
+  if (typeof localAddress !== 'string' || typeof localPort !== 'number') return undefined
+  if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) return undefined
+  const address = localAddress.startsWith('::ffff:') ? localAddress.slice(7) : localAddress
+  if (address === '::1') return `http://[::1]:${localPort}`
+  const parts = address.split('.')
+  const isLoopback =
+    parts.length === 4 &&
+    parts[0] === '127' &&
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+  return isLoopback ? `http://${address}:${localPort}` : undefined
 }
 
 /**
@@ -202,6 +403,12 @@ export function toWebRequest(nodeReq: NodeRequestLike, options: ToWebRequestOpti
  *   `next()` is NOT called — the gateway answered.
  * - Pass-through (`handleRequest` → null): `next()` — humans, crawlers,
  *   unmatched URLs, throwing sources; the merchant's pipeline runs untouched.
+ * - A `POST` to the ask path, when `config.ask` is set: its body is read here
+ *   (up to `MAX_ASK_BODY_BYTES`), or taken from `req.body` when a body parser
+ *   ran first, so a question posted as JSON reaches the hook. No other request
+ *   body is read. A read stream cannot be read again, so when the hook returns
+ *   `null` or throws for that `POST`, `next()` hands the site's own route a
+ *   body already read (see `GatewayConfig.ask`).
  * - Unexpected error after request parsing: `next()` — never crash the
  *   merchant's server, never leave the request hanging.
  */
@@ -228,7 +435,22 @@ export function createGatewayMiddleware(
 
     let writing = false
     void (async () => {
-      const response = await handleRequest(webRequest, config)
+      // A question can be posted to the ask path. Only that request's body is
+      // read, and only when the config has an `ask` hook to answer it, so
+      // every other body stays untouched for the merchant's own routes.
+      if (
+        webRequest.method === 'POST' &&
+        isAskRoute(config, webRequest.method, new URL(webRequest.url))
+      ) {
+        const body = await readAskBody(req, MAX_ASK_BODY_BYTES + 1)
+        if (body !== null) webRequest = toWebRequest(req, options, body)
+      }
+      const origin = ownServerOrigin(req)
+      const response = await handleRequest(
+        webRequest,
+        config,
+        origin === undefined ? undefined : { pages: { origin } },
+      )
       if (response === null) {
         // The HTML half of a negotiated URL has to declare the negotiation too
         // (core/negotiation.ts). Express hands us `res` before the route

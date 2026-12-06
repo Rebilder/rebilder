@@ -19,8 +19,8 @@
  * than per-installation.
  */
 
-import { readFile, writeFile } from 'node:fs/promises'
-import { resolve as resolvePath } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, resolve as resolvePath } from 'node:path'
 import {
   createLimiter,
   probeStrict,
@@ -103,7 +103,10 @@ export function createNodeRuntime(): CliRuntime {
     write: (text) => process.stdout.write(text),
     writeError: (text) => process.stderr.write(text),
     writeFile: async (path, contents) => {
-      await writeFile(resolvePath(process.cwd(), path), contents, 'utf8')
+      const target = resolvePath(process.cwd(), path)
+      // `--out lib/gateway-config.ts` in a project with no `lib/` yet.
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, contents, 'utf8')
     },
     readFile: async (path) => {
       try {
