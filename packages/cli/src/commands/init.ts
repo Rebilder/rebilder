@@ -356,6 +356,9 @@ import { gatewayConfig } from './lib/gateway-config'
 
 // Passing the fallthrough adds Vary: Accept to your HTML responses too.
 export default createGatewayProxy(gatewayConfig, () => NextResponse.next())
+
+// Skip API routes and Next's own static assets so middleware only runs on pages.
+export const config = { matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'] }
 `,
     [
       'Then add the proxy: `createGatewayProxy(gatewayConfig, () => NextResponse.next())` in proxy.ts (Next 16) or middleware.ts (Next 15 and earlier).',
@@ -401,9 +404,11 @@ export default { fetch: createGatewayFetchHandler(gatewayConfig) }
 import { createShopifyAppProxyHandler } from '@rebilder/gateway/shopify'
 import { gatewayConfig } from './gateway-config'
 
-export const loader = createShopifyAppProxyHandler(gatewayConfig, {
+const proxy = createShopifyAppProxyHandler(gatewayConfig, {
   sharedSecret: process.env.SHOPIFY_APP_SECRET ?? '',
 })
+
+export const loader = ({ request }: { request: Request }) => proxy(request)
 `,
     [
       'Then mount the app-proxy handler and give it your app’s shared secret; requests are signature-verified before anything is rendered.',

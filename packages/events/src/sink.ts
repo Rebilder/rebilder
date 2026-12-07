@@ -21,8 +21,25 @@ export interface HttpEventSinkOptions {
   maxBatch?: number
   /** Flush timer interval while the queue is non-empty. Default 2000. */
   flushIntervalMs?: number
+  /** Per-request timeout in milliseconds for ingest POSTs. Default 5000. */
+  timeoutMs?: number
   /** Fetch implementation, injectable for tests. Default `globalThis.fetch`. */
   fetchImpl?: typeof fetch
+  /**
+   * Optional background lifetime hook (e.g. Cloudflare Workers `ctx.waitUntil`
+   * or Next.js `after`) so auto-flushes complete after a serverless response.
+   */
+  waitUntil?: (promise: Promise<unknown>) => void
+  /**
+   * When true, drop human events locally and only transmit agent/crawler/protocol
+   * telemetry to cut ingest volume on high-traffic human sites.
+   */
+  agentsOnly?: boolean
+  /**
+   * Optional sampling rate in `[0, 1]` applied only to `requester.kind === 'human'`
+   * events. Agent, crawler, and protocol events are always emitted at 100%.
+   */
+  sampleHumanRate?: number
   /**
    * Called whenever an event or batch is dropped (invalid event, transport
    * failure after retry, 4xx rejection, queue overflow, emit after close).
@@ -43,11 +60,23 @@ export interface EventSink {
 
 /** Hard queue bound — beyond this, the oldest event is dropped (via onError). */
 const QUEUE_CAP = 1000
+/** Maximum events per POST matching POST /v1/events MAX_BATCH (500). */
+const MAX_HTTP_BATCH = 500
+/** Default per-request fetch timeout so a stalled socket cannot wedge flush(). */
+const DEFAULT_TIMEOUT_MS = 5000
 /** One retry after this delay for network errors / 5xx; then the batch is dropped. */
 const RETRY_DELAY_MS = 500
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function cancelBody(response: Response): void {
+  try {
+    void response.body?.cancel().catch(() => {})
+  } catch {
+    /* ignore body cancellation errors on synthetic test responses */
+  }
 }
 
 /**
@@ -60,13 +89,23 @@ function delay(ms: number): Promise<void> {
 export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
   const maxBatch = options.maxBatch ?? 20
   const flushIntervalMs = options.flushIntervalMs ?? 2000
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const agentsOnly = options.agentsOnly === true
+  const sampleHumanRate =
+    options.sampleHumanRate === undefined
+      ? undefined
+      : Math.max(0, Math.min(1, options.sampleHumanRate))
   const doFetch: typeof fetch =
     options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init))
   const onError = options.onError ?? ((err: unknown) => console.warn('[rebilder-events]', err))
   const endpoint = `${options.url.replace(/\/+$/, '')}/v1/events`
 
   let queue: RebilderEventV0[] = []
-  let timer: ReturnType<typeof setTimeout> | null = null
+  let scheduled: {
+    timer: ReturnType<typeof setTimeout>
+    done: Promise<void>
+    resolve: (work: Promise<void>) => void
+  } | null = null
   let closed = false
   /** Serializes sends: each flush chains behind the previous one. Never rejects. */
   let chain: Promise<void> = Promise.resolve()
@@ -79,23 +118,32 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
     }
   }
 
-  function clearTimer(): void {
-    if (timer !== null) {
-      clearTimeout(timer)
-      timer = null
+  function keepAlive(promise: Promise<unknown>): void {
+    if (options.waitUntil === undefined) return
+    try {
+      options.waitUntil(promise)
+    } catch {
+      /* waitUntil must never break serving */
     }
   }
 
-  function scheduleTimer(): void {
-    if (timer !== null || closed || queue.length === 0) return
-    timer = setTimeout(() => {
-      timer = null
-      void flush()
-    }, flushIntervalMs)
+  function scheduleFlush(): void {
+    if (scheduled === null) {
+      let resolve!: (work: Promise<void>) => void
+      const done = new Promise<void>((finish) => {
+        resolve = finish
+      })
+      const timer = setTimeout(() => {
+        void flush()
+      }, flushIntervalMs)
+      scheduled = { timer, done, resolve }
+    }
+    // Register in the caller's request context before it can return.
+    keepAlive(scheduled.done)
   }
 
-  /** Sends one batch. Never throws: every failure ends in report() + drop. */
-  async function sendBatch(batch: RebilderEventV0[]): Promise<void> {
+  /** Sends one HTTP chunk (<= MAX_HTTP_BATCH). Never throws: every failure ends in report() + drop. */
+  async function sendChunk(batch: RebilderEventV0[]): Promise<void> {
     let body: string
     try {
       body = JSON.stringify({ events: batch })
@@ -107,6 +155,12 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
       if (attempt > 0) await delay(RETRY_DELAY_MS)
       let response: Response
       try {
+        const signal =
+          timeoutMs > 0 &&
+          typeof AbortSignal !== 'undefined' &&
+          typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined
         response = await doFetch(endpoint, {
           method: 'POST',
           headers: {
@@ -114,6 +168,7 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
             'Content-Type': 'application/json',
           },
           body,
+          ...(signal === undefined ? {} : { signal }),
         })
       } catch (err) {
         // Network error: one retry, then drop.
@@ -125,6 +180,7 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
         )
         return
       }
+      cancelBody(response)
       // Success contract: 202 { "accepted": n }. Any 2xx is treated as accepted.
       if (response.ok) return
       // 5xx: one retry, then drop.
@@ -141,10 +197,20 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
     }
   }
 
+  async function sendBatch(batch: RebilderEventV0[]): Promise<void> {
+    for (let i = 0; i < batch.length; i += MAX_HTTP_BATCH) {
+      await sendChunk(batch.slice(i, i + MAX_HTTP_BATCH))
+    }
+  }
+
   function flush(): Promise<void> {
+    const pending = scheduled
+    if (pending !== null) {
+      clearTimeout(pending.timer)
+      scheduled = null
+    }
     const run = chain.then(async () => {
       if (queue.length === 0) return
-      clearTimer()
       const batch = queue
       queue = []
       try {
@@ -155,6 +221,7 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
       }
     })
     chain = run
+    pending?.resolve(run)
     return run
   }
 
@@ -163,6 +230,10 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
       if (closed) {
         report(new Error('event dropped: emit() after close()'))
         return
+      }
+      if (event?.requester?.kind === 'human' && event?.response?.path !== 'protocol') {
+        if (agentsOnly) return
+        if (sampleHumanRate !== undefined && Math.random() >= sampleHumanRate) return
       }
       const problem = explainEventV0(event)
       if (problem !== null) {
@@ -175,15 +246,14 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
       }
       queue.push(event)
       if (queue.length >= maxBatch) {
-        void flush()
+        keepAlive(flush())
       } else {
-        scheduleTimer()
+        scheduleFlush()
       }
     },
     flush,
     async close(): Promise<void> {
       closed = true
-      clearTimer()
       await flush()
     },
   }

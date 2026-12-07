@@ -26,8 +26,8 @@ const sink = createHttpEventSink({
 export const gatewayConfig: GatewayConfig = {
   storeId: 'my-store',
   sources: {
-    getDocument: async (pathname) => ({
-      url: `https://example.com${pathname}`,
+    document: async (url) => ({
+      url: url.href,
       title: 'Pricing',
       summary: 'Plans and usage limits.',
     }),

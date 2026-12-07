@@ -1,6 +1,6 @@
 {
   "name": "rebilder",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": false,
   "description": "Check what AI agents can read on any web page: a readability score, the missing facts and a ranked fix list. Runs locally with no telemetry.",
   "license": "Apache-2.0",
@@ -62,7 +62,7 @@
     "@rebilder/agent-readability": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.9.0",
+    "@types/node": "^26.1.2",
     "eslint": "^9.14.0",
     "eslint-plugin-security": "^4.0.0",
     "tsup": "^8.5.0",

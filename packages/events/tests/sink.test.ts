@@ -147,6 +147,43 @@ describe('createHttpEventSink — batching', () => {
     expect(sentEvents(fetchMock)).toHaveLength(2)
   })
 
+  it('registers the delayed flush with waitUntil during emit', async () => {
+    const fetchMock = okFetch()
+    const waitUntil = vi.fn<(work: Promise<unknown>) => void>()
+    const sink = createHttpEventSink({
+      url: 'https://x',
+      apiKey: 'k',
+      flushIntervalMs: 2000,
+      waitUntil,
+      fetchImpl: fetchMock,
+    })
+    sink.emit(makeEvent())
+    expect(waitUntil).toHaveBeenCalledTimes(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2000)
+    await waitUntil.mock.calls[0]![0]
+    expect(sentEvents(fetchMock)).toHaveLength(1)
+  })
+
+  it.each([{ agentsOnly: true }, { sampleHumanRate: 0 }])(
+    'keeps protocol traffic when filtering human pageviews with %j',
+    async (filter) => {
+      const fetchMock = okFetch()
+      const sink = createHttpEventSink({
+        url: 'https://x',
+        apiKey: 'k',
+        fetchImpl: fetchMock,
+        ...filter,
+      })
+      const requester = { kind: 'human', verified: false } as const
+      const protocol = makeEvent({ requester, response: { path: 'protocol', render_ms: 0 } })
+      sink.emit(makeEvent({ requester, response: { path: 'html-variant', render_ms: 0 } }))
+      sink.emit(protocol)
+      await sink.flush()
+      expect(sentEvents(fetchMock)).toEqual([protocol])
+    },
+  )
+
   it('flush on an empty queue is a no-op', async () => {
     const fetchMock = okFetch()
     const sink = createHttpEventSink({ url: 'https://x', apiKey: 'k', fetchImpl: fetchMock })
@@ -307,9 +344,12 @@ describe('createHttpEventSink — failure handling', () => {
     expect(onError).toHaveBeenCalledTimes(1)
     expect(String(onError.mock.calls[0]![0])).toMatch(/queue full \(cap 1000\)/)
     await sink.flush()
-    const events = sentEvents(fetchMock)
-    expect(events).toHaveLength(1000)
-    expect(events[0]!.event_id).not.toBe(first.event_id)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const firstChunk = sentEvents(fetchMock, 0)
+    const secondChunk = sentEvents(fetchMock, 1)
+    expect(firstChunk).toHaveLength(500)
+    expect(secondChunk).toHaveLength(500)
+    expect(firstChunk[0]!.event_id).not.toBe(first.event_id)
   })
 })
 

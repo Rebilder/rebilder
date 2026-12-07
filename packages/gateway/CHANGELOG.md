@@ -4,6 +4,13 @@ Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dat
 
 ## Unreleased
 
+## 0.10.0 (2026-12-07)
+
+- Re-export `createHttpEventSink`, `createConsoleEventSink`, `EventSink`, and `HttpEventSinkOptions` directly from `@rebilder/gateway`.
+- Forward POST bodies for wired protocol routes (`/.well-known/ucp/v0/checkout`, `/ucp/v0/checkout`, `/mcp`, `/a2a`) in the Node middleware and for non-GET/HEAD requests in the Shopify App Proxy adapter.
+- Merge passthrough `Vary` and `Link` headers in the Node middleware instead of overwriting existing response headers.
+- Optimize hot paths: skip event construction when `onEvent` is unset, use fast-path `acceptsMarkdownHeader` on passthrough headers, binary-search opening-block byte-budget truncation, avoid redundant HTML slices, and compute 64-bit weak ETags without per-character `BigInt` allocations.
+
 ## 0.9.0 (2026-12-06)
 
 - Add optional `config.pages` (default off): a markdown copy for every page, made from the page your site already serves. A page with no source used to pass through to HTML. With `pages: true` the gateway reads the page once, keeps its headings, text, lists, tables and links in the page's own words, carries over the facts its structured data states (price, availability, brand, SKU, rating and review count for a product or service; author and dates for an article) and leaves out menus, scripts, forms and repeated chrome. Nothing is rewritten and nothing is added. `sources` is now optional in `GatewayConfig`, so `{ storeId, pages: true }` is a complete config. A source still wins for its own page, so it becomes the way a page says more than its HTML does.

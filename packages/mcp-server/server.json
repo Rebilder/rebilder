@@ -3,7 +3,7 @@
   "name": "com.rebilder/mcp-server",
   "title": "Rebilder Agent Readability",
   "description": "Check how well AI agents can read a web page: a score, the evidence and a ranked fix list.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "websiteUrl": "https://rebilder.com/spec/ars",
   "repository": {
     "url": "https://github.com/rebilder/rebilder",
@@ -15,7 +15,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@rebilder/mcp-server",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "transport": {
         "type": "stdio"
       },

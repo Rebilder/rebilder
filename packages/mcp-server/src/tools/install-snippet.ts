@@ -101,11 +101,12 @@ const CONFIG_PATHS: Record<Framework, string> = {
 /** Wiring to the merchant's source of truth. Identical structure for every framework. */
 function configFile(framework: Framework, storeId: string, includeEvents: boolean): SnippetFile {
   const path = CONFIG_PATHS[framework]
+  const supportsPages = framework !== 'shopify'
   if (includeEvents) {
     return {
       path,
       language: 'typescript',
-      contents: `import type { GatewayConfig } from '${GATEWAY_PACKAGE}'
+      contents: `import ${supportsPages ? `{ createRebilderAsk, type GatewayConfig }` : `type { GatewayConfig }`} from '${GATEWAY_PACKAGE}'
 import { createHttpEventSink } from '${EVENTS_PACKAGE}'
 import { getProduct, getPolicies, getDocument } from './your-catalog' // your code
 
@@ -121,12 +122,23 @@ const sink = apiKey ? createHttpEventSink({ url: 'https://api.rebilder.com', api
 // contract, and it is why the markdown an agent gets and the HTML a human gets
 // can never disagree about substance.
 export const gatewayConfig: GatewayConfig = {
-  storeId: '${storeId}',
+  storeId: '${storeId}',${
+    supportsPages
+      ? `
+  // Every page gets a markdown copy made from the page your site already serves.
+  pages: true,`
+      : ''
+  }
   sources: {
     product: (url) => getProduct(url.pathname), // null when the URL is not a PDP
     policies: (url) => getPolicies(url.pathname),
     document: (url) => getDocument(url.pathname), // any non-commerce page
-  },
+  },${
+    supportsPages
+      ? `
+  ask: createRebilderAsk({ apiKey }),`
+      : ''
+  }
   onEvent: (event) => sink?.emit(event),
 }
 `,
@@ -136,7 +148,7 @@ export const gatewayConfig: GatewayConfig = {
   return {
     path,
     language: 'typescript',
-    contents: `import type { GatewayConfig } from '${GATEWAY_PACKAGE}'
+    contents: `import ${supportsPages ? `{ createRebilderAsk, type GatewayConfig }` : `type { GatewayConfig }`} from '${GATEWAY_PACKAGE}'
 import { getProduct, getPolicies, getDocument } from './your-catalog' // your code
 
 // Every value an agent sees is INJECTED from your source of truth. Nothing here
@@ -144,12 +156,24 @@ import { getProduct, getPolicies, getDocument } from './your-catalog' // your co
 // contract, and it is why the markdown an agent gets and the HTML a human gets
 // can never disagree about substance.
 export const gatewayConfig: GatewayConfig = {
-  storeId: '${storeId}',
+  storeId: '${storeId}',${
+    supportsPages
+      ? `
+  // Every page gets a markdown copy made from the page your site already serves.
+  pages: true,`
+      : ''
+  }
   sources: {
     product: (url) => getProduct(url.pathname), // null when the URL is not a PDP
     policies: (url) => getPolicies(url.pathname),
     document: (url) => getDocument(url.pathname), // any non-commerce page
-  },
+  },${
+    supportsPages
+      ? `
+  // Answers questions at /ask once REBILDER_API_KEY is set.
+  ask: createRebilderAsk({ apiKey: process.env.REBILDER_API_KEY }),`
+      : ''
+  }
   // Optional: install @rebilder/events (or pass include_events: true) and wire:
   // onEvent: (event) => sink.emit(event),
 }
@@ -170,6 +194,9 @@ import { gatewayConfig } from './lib/gateway-config'
 // Passing the fallthrough adds Vary: Accept to your HTML responses too, so
 // shared caches keep HTML and markdown separate.
 export default createGatewayProxy(gatewayConfig, () => NextResponse.next())
+
+// Skip API routes and Next's own static assets so middleware only runs on pages.
+export const config = { matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'] }
 `,
   },
   node: {

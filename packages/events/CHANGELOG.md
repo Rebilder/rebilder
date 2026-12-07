@@ -6,6 +6,12 @@ Versions 0.3.0 and 0.4.0 were never published. Their changes first reached npm i
 
 ## Unreleased
 
+## 0.11.0 (2026-12-07)
+
+- Add optional `HttpEventSinkOptions` fields for serverless and high-traffic deployments: `timeoutMs` (default 5,000 ms via `AbortSignal.timeout`), `waitUntil` (background lifetime hook for Workers/Next.js), `agentsOnly` (drop human events locally), and `sampleHumanRate` (sample `[0, 1]` of human events while always emitting agent, crawler, and protocol traffic).
+- Split flushed HTTP batches into chunks of at most 500 events to match `/v1/events` ingest limits and cancel response bodies after reading status.
+- Fix the `sources.document` snippet in `README.md`.
+
 ## 0.10.0 (2026-12-02)
 
 - Add `buildAskIntentSignals` (plus `ASK_SIGNAL_STATUSES`, `ASK_SIGNAL_CHANNELS`, `ASK_COMMERCIAL_INTENTS`, and their TypeScript types) for additive ask intent reporting across `/ask`, MCP `ask_business`, A2A `ask-business`, and search interception.

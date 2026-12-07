@@ -636,17 +636,16 @@ export function parsePage(html: string): ParsedPage | null {
     if (RAW_TEXT_ELEMENTS.has(name)) {
       const close = tag.selfClosing ? -1 : findEndTag(html, name, tag.end)
       const contentEnd = close === -1 ? (tag.selfClosing ? tag.end : length) : close
-      const content = html.slice(tag.end, contentEnd)
       if (name === 'title' && page.title === null) {
-        const text = collapse(decodeEntities(content))
+        const text = collapse(decodeEntities(html.slice(tag.end, contentEnd)))
         if (text !== '') page.title = text
       } else if (
         name === 'script' &&
         (attrs['type'] ?? '').trim().toLowerCase() === 'application/ld+json' &&
         page.jsonLd.length < MAX_JSON_LD_BLOCKS &&
-        content.length <= MAX_JSON_LD_CHARS
+        contentEnd - tag.end <= MAX_JSON_LD_CHARS
       ) {
-        page.jsonLd.push(content)
+        page.jsonLd.push(html.slice(tag.end, contentEnd))
       }
       let end = contentEnd
       if (close !== -1) {

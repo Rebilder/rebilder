@@ -82,7 +82,8 @@ export interface NodeRequestLike {
 /** Structural subset of `http.ServerResponse` the adapter writes to. */
 export interface NodeResponseLike {
   statusCode: number
-  setHeader(name: string, value: string): unknown
+  getHeader?(name: string): string | string[] | number | undefined
+  setHeader(name: string, value: string | string[]): unknown
   end(body?: string): unknown
 }
 
@@ -412,6 +413,55 @@ function ownServerOrigin(req: NodeRequestLike): string | undefined {
  * - Unexpected error after request parsing: `next()` — never crash the
  *   merchant's server, never leave the request hanging.
  */
+const MAX_PROTOCOL_BODY_BYTES = 64 * 1024
+
+const PROTOCOL_POST_PATHS = new Set([
+  '/.well-known/ucp/v0/checkout',
+  '/ucp/v0/checkout',
+  '/mcp',
+  '/a2a',
+])
+
+function isProtocolPostRoute(config: GatewayConfig, method: string, url: URL): boolean {
+  if (config.protocols === undefined || method !== 'POST') return false
+  const normalized = url.pathname.toLowerCase().replace(/\/+$/, '') || '/'
+  return PROTOCOL_POST_PATHS.has(normalized)
+}
+
+function setMergedPassthroughHeader(res: NodeResponseLike, name: string, value: string): void {
+  const existing = res.getHeader?.(name)
+  if (existing === undefined) {
+    res.setHeader(name, value)
+    return
+  }
+  const lower = name.toLowerCase()
+  if (lower === 'vary') {
+    const current = Array.isArray(existing) ? existing.join(', ') : String(existing)
+    const tokens = current
+      .split(',')
+      .map((t) => t.trim())
+      .filter((t) => t !== '')
+    const seen = new Set(tokens.map((t) => t.toLowerCase()))
+    if (seen.has('*')) return
+    for (const token of value.split(',').map((t) => t.trim())) {
+      if (token !== '' && !seen.has(token.toLowerCase())) {
+        tokens.push(token)
+        seen.add(token.toLowerCase())
+      }
+    }
+    res.setHeader(name, tokens.join(', '))
+    return
+  }
+  if (lower === 'link') {
+    const existingList = Array.isArray(existing) ? existing : [String(existing)]
+    if (!existingList.some((entry) => entry.includes(value))) {
+      res.setHeader(name, [...existingList, value])
+    }
+    return
+  }
+  res.setHeader(name, value)
+}
+
 export function createGatewayMiddleware(
   config: GatewayConfig,
   options: ToWebRequestOptions = {},
@@ -435,15 +485,19 @@ export function createGatewayMiddleware(
 
     let writing = false
     void (async () => {
-      // A question can be posted to the ask path. Only that request's body is
-      // read, and only when the config has an `ask` hook to answer it, so
-      // every other body stays untouched for the merchant's own routes.
-      if (
-        webRequest.method === 'POST' &&
-        isAskRoute(config, webRequest.method, new URL(webRequest.url))
-      ) {
-        const body = await readAskBody(req, MAX_ASK_BODY_BYTES + 1)
-        if (body !== null) webRequest = toWebRequest(req, options, body)
+      // A question or protocol action can be posted to the ask or protocol
+      // routes. Only those request bodies are read, and only when the config
+      // wires the corresponding hook, so every other body stays untouched for
+      // the merchant's own routes.
+      const parsedUrl = new URL(webRequest.url)
+      if (webRequest.method === 'POST') {
+        if (isAskRoute(config, webRequest.method, parsedUrl)) {
+          const body = await readAskBody(req, MAX_ASK_BODY_BYTES + 1)
+          if (body !== null) webRequest = toWebRequest(req, options, body)
+        } else if (isProtocolPostRoute(config, webRequest.method, parsedUrl)) {
+          const body = await readAskBody(req, MAX_PROTOCOL_BODY_BYTES + 1)
+          if (body !== null) webRequest = toWebRequest(req, options, body)
+        }
       }
       const origin = ownServerOrigin(req)
       const response = await handleRequest(
@@ -458,9 +512,9 @@ export function createGatewayMiddleware(
         // handler never has to know — which is the point, because the version
         // of this that lived in the README as a rule got ignored.
         const passthrough = new Headers()
-        applyNegotiationHeaders(passthrough, config, new URL(webRequest.url), webRequest)
+        applyNegotiationHeaders(passthrough, config, parsedUrl, webRequest)
         passthrough.forEach((value, name) => {
-          res.setHeader(name, value)
+          setMergedPassthroughHeader(res, name, value)
         })
         next()
         return

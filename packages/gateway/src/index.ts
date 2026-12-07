@@ -137,7 +137,8 @@ export type {
   Weekday,
 } from '@rebilder/render-md'
 
-export type { RebilderEventV0 } from '@rebilder/events'
+export { createConsoleEventSink, createHttpEventSink } from '@rebilder/events'
+export type { EventSink, HttpEventSinkOptions, RebilderEventV0 } from '@rebilder/events'
 
 // Local installation checks: no network, callback invocation or source-data exposure.
 export { inspectGatewayConfig, inspectGatewayResponse } from './core/diagnostics'

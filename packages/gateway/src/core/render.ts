@@ -424,12 +424,18 @@ export async function resolveMarkdown(url: URL, config: GatewayConfig): Promise<
  * an honest weak one.
  */
 function etagFor(body: string): string {
-  let hash = 0xcbf29ce484222325n
+  // Dual 32-bit FNV-1a lanes with Math.imul give a 64-bit weak validator
+  // without per-character BigInt allocations on the hot rendering path.
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b1
   for (let i = 0; i < body.length; i += 1) {
-    hash ^= BigInt(body.charCodeAt(i))
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n)
+    const ch = body.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 0x01000193)
+    h2 = Math.imul(h2 ^ ((ch >>> 8) | ((ch & 0xff) << 8)), 0x85ebca6b)
   }
-  return `W/"${hash.toString(16)}-${body.length.toString(16)}"`
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, '0')
+  const hex2 = (h2 >>> 0).toString(16).padStart(8, '0')
+  return `W/"${hex1}${hex2}-${body.length.toString(16)}"`
 }
 
 /**

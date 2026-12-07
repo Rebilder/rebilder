@@ -4,6 +4,11 @@ Notable changes to the `rebilder` command-line tool. Exit codes are a stable con
 
 ## Unreleased
 
+## 0.7.1 (2026-12-07)
+
+- Write only the raw generated file contents when `rebilder init --out <path>` runs in default pretty output mode, rather than including CLI instructions in the saved file.
+- Add `export const config = { matcher: ... }` to the Next.js proxy scaffold so middleware skips API and static asset routes, and fix the Shopify Remix App Proxy `loader` wrapper signature.
+
 ## 0.7.0 (2026-12-06)
 
 - `rebilder init` writes a config with `pages: true`, so every page gets a Markdown copy made from the page your site already serves. Set your store id, mount the snippet and deploy. `sources` is now optional: add a resolver for a page whose copy should say more than the page does. Needs `@rebilder/gateway` 0.9.0 or later. The Shopify scaffold is unchanged.

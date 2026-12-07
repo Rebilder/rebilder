@@ -127,6 +127,9 @@ describe('protocol routes', () => {
     ['/mcp/tools/list', '/mcp'],
     ['/acp/checkout', '/acp'],
     ['/.well-known/agent-card.json', '/.well-known/agent-card.json'],
+    ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource'],
+    ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource'],
+    ['https://store.example.com/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource'],
     ['/a2a', '/a2a'],
     ['https://store.example.com/a2a?A2A-Version=1.0', '/a2a'],
     ['https://store.example.com/mcp', '/mcp'],
@@ -138,7 +141,7 @@ describe('protocol routes', () => {
     expect(result.confidence).toBe('high')
   })
 
-  it.each(['/mcpx', '/acpeek', '/products/mcp-widget', '/'])('does not match %s', (url) => {
+  it.each(['/mcpx', '/acpeek', '/products/mcp-widget', '/.well-known/oauth-protected-resourcex', '/'])('does not match %s', (url) => {
     const result = detect({ headers: {}, url })
     expect(result.kind).toBe('human')
   })

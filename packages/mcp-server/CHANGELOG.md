@@ -4,6 +4,10 @@ Notable changes to `@rebilder/mcp-server`. Dates are the day each version reache
 
 ## Unreleased
 
+## 0.5.1 (2026-12-07)
+
+- Update `get_install_snippet` templates to include `pages: true`, `createRebilderAsk`, and the Next.js middleware `config.matcher` so generated setups match `@rebilder/gateway` and `rebilder init`.
+
 ## 0.5.0 (2026-11-30)
 
 - Use `check_docs` to see where a coding agent can get stuck on a documentation page.

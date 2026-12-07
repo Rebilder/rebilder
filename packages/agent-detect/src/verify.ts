@@ -484,7 +484,7 @@ async function verifyInner(
       'Ed25519',
       cryptoKey,
       signatureBytes,
-      new TextEncoder().encode(base),
+      VERIFY_TEXT_ENCODER.encode(base),
     )
   } catch {
     ok = false
@@ -493,3 +493,5 @@ async function verifyInner(
 
   return { verified: true, platform: entry.platform, keyid }
 }
+
+const VERIFY_TEXT_ENCODER = new TextEncoder()

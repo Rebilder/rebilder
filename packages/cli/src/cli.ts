@@ -34,7 +34,7 @@ import type { CliRuntime, ProbeRunner } from './runtime'
 import { detectCapabilities } from './term'
 
 /** Kept in step with package.json by a test, so a stale constant cannot ship. */
-export const CLI_VERSION = '0.7.0'
+export const CLI_VERSION = '0.7.1'
 
 export async function runCli(argv: readonly string[], runtime: CliRuntime): Promise<ExitCode> {
   const caps = detectCapabilities({
@@ -67,7 +67,11 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime): Prom
 
     runtime.write(rendered)
     if (command.out !== null) {
-      await runtime.writeFile(command.out, rendered)
+      const fileContent =
+        payload.command === 'init' && command.format === 'pretty'
+          ? payload.scaffold.contents
+          : rendered
+      await runtime.writeFile(command.out, fileContent)
     }
     return exitCode
   } catch (error) {

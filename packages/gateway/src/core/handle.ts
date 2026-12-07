@@ -122,6 +122,7 @@ export async function handleRequest(
     protocolIntent?: Record<string, unknown>,
     profile?: CompatibilityProfile,
   ): void => {
+    if (config.onEvent === undefined) return
     emitEvent(
       config,
       buildEvent({
@@ -130,7 +131,7 @@ export async function handleRequest(
         url: req.url,
         accept: req.headers.get('accept') ?? undefined,
         referrer: req.headers.get('referer') ?? undefined,
-        ...ownRequestMark(req.headers.get('user-agent')),
+        ...ownRequestMark(userAgent),
         pageRead,
         path,
         renderMs: performance.now() - start,

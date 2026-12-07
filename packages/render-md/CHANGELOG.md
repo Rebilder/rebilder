@@ -4,6 +4,10 @@ Notable changes to `@rebilder/render-md`. Dates are the day each version reached
 
 ## Unreleased
 
+## 0.5.1 (2026-12-07)
+
+- Track UTF-8 byte budgets incrementally in O(N) during document, policy, catalog, and structured truncation instead of re-measuring accumulated strings on every line. Output is byte-for-byte unchanged.
+
 ## 0.5.0 (2026-11-30)
 
 - Use `renderPricingJsonLd` to add structured pricing data to service and software pages.

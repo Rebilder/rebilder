@@ -184,18 +184,42 @@ export function renderOpening(opening: GatewayOpening, page: URL): string | unde
     ? Math.max(0, Math.min(Math.floor(requested), OPENING_MAX_BYTES))
     : OPENING_MAX_BYTES
 
-  const lineCount = (): number => groups.reduce((sum, group) => sum + size(group), 0)
-  while (lineCount() > 0 && byteLength(assemble(heading, about, groups)) > ceiling) {
-    for (let index = groups.length - 1; index >= 0; index -= 1) {
-      const group = groups[index]
-      if (group !== undefined && size(group) > 0) {
-        ;(group.rows ?? group.lines).pop()
-        break
-      }
+  const totalLines = groups.reduce((sum, group) => sum + size(group), 0)
+  if (totalLines === 0) return undefined
+
+  const full = assemble(heading, about, groups)
+  if (byteLength(full) <= ceiling) return full
+
+  const sliceGroups = (keep: number): RenderedGroup[] => {
+    let remaining = keep
+    return groups.map((group) => {
+      const count = size(group)
+      const take = Math.max(0, Math.min(count, remaining))
+      remaining -= take
+      return group.rows !== undefined
+        ? { ...group, rows: group.rows.slice(0, take) }
+        : { ...group, lines: group.lines.slice(0, take) }
+    })
+  }
+
+  let lo = 0
+  let hi = totalLines - 1
+  let best: string | undefined
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    if (mid === 0) {
+      lo = 1
+      continue
+    }
+    const candidate = assemble(heading, about, sliceGroups(mid))
+    if (byteLength(candidate) <= ceiling) {
+      best = candidate
+      lo = mid + 1
+    } else {
+      hi = mid - 1
     }
   }
-  if (lineCount() === 0) return undefined
-  return assemble(heading, about, groups)
+  return best
 }
 
 /**

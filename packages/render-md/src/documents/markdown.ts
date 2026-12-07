@@ -92,13 +92,15 @@ function applyHardCeiling(out: string, maxBytes: number): string {
 
   const noteSuffix = `\n\n${TRUNCATION_NOTE}`
   const budget = ceiling - byteLength(noteSuffix)
-  let kept = ''
+  const kept: string[] = []
+  let usedBytes = 0
   for (const line of out.split('\n')) {
-    const next = kept === '' ? line : `${kept}\n${line}`
-    if (byteLength(next) > budget) break
-    kept = next
+    const addBytes = (kept.length === 0 ? 0 : 1) + byteLength(line)
+    if (usedBytes + addBytes > budget) break
+    kept.push(line)
+    usedBytes += addBytes
   }
-  return kept === '' ? TRUNCATION_NOTE : `${kept}${noteSuffix}`
+  return kept.length === 0 ? TRUNCATION_NOTE : `${kept.join('\n')}${noteSuffix}`
 }
 
 /** `> ` prefix on every line; blank lines stay blank inside the quote. */

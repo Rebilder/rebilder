@@ -1,6 +1,6 @@
 {
   "name": "@rebilder/mcp-server",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": false,
   "description": "MCP server that lets your AI assistant check how well AI agents can read a web page. Runs locally over stdio with no telemetry.",
   "license": "Apache-2.0",
@@ -62,7 +62,7 @@
     "@rebilder/agent-readability": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.9.0",
+    "@types/node": "^26.1.2",
     "eslint": "^9.14.0",
     "eslint-plugin-security": "^4.0.0",
     "tsup": "^8.5.0",

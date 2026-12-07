@@ -32,9 +32,8 @@ const shared: Options = {
     'probe/index': 'src/probe/index.ts',
     'probe/local': 'src/probe/local.ts',
   },
-  // `incremental` is on in `tsconfig.base.json` for fast local typechecks, and
-  // tsc refuses it when emitting declarations to a directory (TS5074). Turning
-  // it off for the declaration pass only keeps the editor experience intact.
+  // Both module formats ship declarations. Disable incremental for tsup's
+  // declaration pass because it emits to an output directory.
   dts: { compilerOptions: { incremental: false } },
   splitting: false,
   treeshake: true,

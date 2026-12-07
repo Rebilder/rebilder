@@ -34,7 +34,7 @@ const result = detect({
 
 1. **`Accept: text/markdown`**, listed explicitly with `q > 0`: an agent, high confidence. Claude Code and OpenCode send it.
 2. **Web Bot Auth headers**: `Signature-Agent` (for example `"https://chatgpt.com"`) names the platform, high confidence. A bare `Signature` and `Signature-Input` pair is an unidentified agent, medium confidence.
-3. **Protocol routes**: `/.well-known/ucp`, `/.well-known/acp`, `/.well-known/agent-card.json`, `/mcp`, `/acp/*` and `/a2a` are protocol clients.
+3. **Protocol routes**: `/.well-known/ucp`, `/.well-known/acp`, `/.well-known/agent-card.json`, `/.well-known/oauth-protected-resource`, `/mcp`, `/acp/*` and `/a2a` are protocol clients.
 4. **User-Agent**, as a fallback capped at medium confidence.
 5. **Default**: a person.
 

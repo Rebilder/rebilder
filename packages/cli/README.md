@@ -365,7 +365,7 @@ page we never scored is an `<error>`.
       <property name="notice" value="ARS measures format and retrievability. It does not measure whether the facts are true, or whether any assistant cites this page."/>
       <property name="url" value="https://basecamp-supply.example/products/alpine-trail-pack-28l"/>
       <property name="generatedAt" value="2026-08-05T00:00:00.000Z"/>
-      <property name="tool" value="rebilder 0.7.0"/>
+      <property name="tool" value="rebilder 0.7.1"/>
       <property name="specVersion" value="0.3.0"/>
       <property name="rulesetHash" value="1d07a1223b3460c3b4d37669c0970d67e9f7e60f121d861201e73dafc9b544b0"/>
       <property name="corpusHash" value="e88662472394316deb404ff02cde136b26a08a54439c52dcd299d80bc8fd9f9e"/>

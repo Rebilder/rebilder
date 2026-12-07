@@ -4,6 +4,12 @@ Notable changes to `@rebilder/agent-detect`. Dates are the day each version reac
 
 ## Unreleased
 
+## 0.4.2 (2026-12-07)
+
+- Classify RFC 9728 OAuth 2.1 Protected Resource Metadata discovery requests (`/.well-known/oauth-protected-resource` and subpaths such as `/.well-known/oauth-protected-resource/mcp`) as `protocol` routes in `detect()`.
+
+- Reuse a shared `TextEncoder` in `verifyAgentSignature`.
+
 ## 0.4.0 (2026-11-30)
 
 - The detector reports known bot tokens and purposes. Use `KNOWN_BOT_CATALOG` to read the recognized agents and crawlers.

@@ -226,7 +226,13 @@ export function createShopifyAppProxyHandler(
     }
 
     const canonical = canonicalStorefrontUrl(url, pathPrefix)
-    const proxied = new Request(canonical, { method: req.method, headers: req.headers })
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && req.body !== null
+    const proxied = new Request(
+      canonical,
+      hasBody
+        ? ({ method: req.method, headers: req.headers, body: req.body, duplex: 'half' } as RequestInit)
+        : { method: req.method, headers: req.headers },
+    )
 
     // Resolution happens here and not a line earlier: everything above is the
     // authentication, and a multi-tenant resolver is a database read.

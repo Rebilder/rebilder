@@ -151,20 +151,25 @@ export function renderPolicyMarkdown(policies: PolicySource[], opts?: RenderOpti
 
   const noteSuffix = `\n\n${TRUNCATION_NOTE}`
   const budget = maxBytes - byteLength(noteSuffix)
-  let out = ''
+  const parts: string[] = []
+  let usedBytes = 0
   for (const pol of policies) {
     const titleLine = titleLineFor(pol)
     const block = `${titleLine}\n\n${pol.body}`
-    const withBlock = out === '' ? block : `${out}\n\n${block}`
-    if (byteLength(withBlock) <= budget) {
-      out = withBlock
+    const sepBytes = parts.length === 0 ? 0 : 2
+    const blockBytes = sepBytes + byteLength(block)
+    if (usedBytes + blockBytes <= budget) {
+      parts.push(block)
+      usedBytes += blockBytes
       continue
     }
-    const withTitle = out === '' ? titleLine : `${out}\n\n${titleLine}`
-    if (byteLength(withTitle) <= budget) out = withTitle
+    const titleBytes = sepBytes + byteLength(titleLine)
+    if (usedBytes + titleBytes <= budget) {
+      parts.push(titleLine)
+    }
     break // truncate strictly from the bottom
   }
-  return out === '' ? TRUNCATION_NOTE : `${out}${noteSuffix}`
+  return parts.length === 0 ? TRUNCATION_NOTE : `${parts.join('\n\n')}${noteSuffix}`
 }
 
 /**
@@ -191,11 +196,13 @@ export function renderCatalogMarkdown(items: CatalogItemSource[], opts?: RenderO
 
   const noteSuffix = `\n\n${TRUNCATION_NOTE}`
   const budget = maxBytes - byteLength(noteSuffix)
-  let out = head
+  const kept: string[] = [head]
+  let usedBytes = byteLength(head)
   for (const row of rows) {
-    const next = `${out}\n${row}`
-    if (byteLength(next) > budget) break
-    out = next
+    const rowBytes = 1 + byteLength(row)
+    if (usedBytes + rowBytes > budget) break
+    kept.push(row)
+    usedBytes += rowBytes
   }
-  return `${out}${noteSuffix}`
+  return `${kept.join('\n')}${noteSuffix}`
 }

@@ -160,24 +160,32 @@ export function assembleWithBudget(
 
   const noteSuffix = `\n\n${TRUNCATION_NOTE}`
   const budget = maxBytes - byteLength(noteSuffix)
-  let out = requiredBlocks.join('\n\n')
+  const parts: string[] = [requiredBlocks.join('\n\n')]
+  let usedBytes = byteLength(parts[0]!)
+
   for (const section of tail) {
-    const whole = `${out}\n\n${tailText(section)}`
-    if (byteLength(whole) <= budget) {
-      out = whole
+    const rendered = tailText(section)
+    const sectionBytes = 2 + byteLength(rendered)
+    if (usedBytes + sectionBytes <= budget) {
+      parts.push(rendered)
+      usedBytes += sectionBytes
       continue
     }
     // Section does not fit whole: add as many complete lines as fit.
-    let partial = `${out}\n\n${section.headingLine}`
-    let added = 0
+    const headBytes = 2 + byteLength(section.headingLine)
+    let partialBytes = usedBytes + headBytes
+    const keptItems: string[] = []
     for (const item of section.items) {
-      const next = `${partial}${added === 0 ? '\n\n' : '\n'}${item}`
-      if (byteLength(next) > budget) break
-      partial = next
-      added += 1
+      const sepBytes = keptItems.length === 0 ? 2 : 1
+      const itemBytes = sepBytes + byteLength(item)
+      if (partialBytes + itemBytes > budget) break
+      keptItems.push(item)
+      partialBytes += itemBytes
     }
-    if (added > 0) out = partial
+    if (keptItems.length > 0) {
+      parts.push(`${section.headingLine}\n\n${keptItems.join('\n')}`)
+    }
     break // truncate strictly from the bottom — nothing may appear after the cut
   }
-  return `${out}${noteSuffix}`
+  return `${parts.join('\n\n')}${noteSuffix}`
 }

@@ -51,7 +51,7 @@
  *   running them on every human request is exactly the edge-budget cost the
  *   router exists to avoid.
  */
-import { classifyRequest } from './classify'
+import { acceptsMarkdownHeader } from '@rebilder/agent-detect'
 import type { GatewayConfig } from './types'
 
 /** The `Vary` token the markdown path already sets on its own responses. */
@@ -136,7 +136,7 @@ export function applyNegotiationHeaders(
   // HTML under the markdown cache key and serving HTML to real agents.
   if (request !== undefined) {
     try {
-      if (classifyRequest(request).detection.acceptsMarkdown) {
+      if (acceptsMarkdownHeader(request.headers.get('accept'))) {
         headers.set('Cache-Control', 'private, no-store')
       }
     } catch {

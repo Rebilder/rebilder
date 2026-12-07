@@ -127,6 +127,7 @@ const PROTOCOL_ROUTES = [
   '/.well-known/ucp',
   '/.well-known/acp',
   '/.well-known/agent-card.json',
+  '/.well-known/oauth-protected-resource',
   '/mcp',
   '/acp',
   '/a2a',
