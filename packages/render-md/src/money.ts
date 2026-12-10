@@ -39,11 +39,21 @@ const SYMBOLS: Record<string, string> = {
   JPY: '¥',
 }
 
-function minorUnitDigits(code: string): number {
-  if (ZERO_DECIMAL.has(code)) return 0
-  if (THREE_DECIMAL.has(code)) return 3
+/**
+ * Digits after the decimal point for an ISO 4217 code: 0 for JPY, 3 for KWD,
+ * 2 otherwise. The one table every price in this package is read with, so a
+ * caller that stores `Money.amount` from typed input should convert with it
+ * too: `Intl` disagrees for some codes (IQD, HUF, IDR, COP, PKR) and varies
+ * between runtimes.
+ */
+export function currencyMinorDigits(code: string): number {
+  const upper = code.toUpperCase()
+  if (ZERO_DECIMAL.has(upper)) return 0
+  if (THREE_DECIMAL.has(upper)) return 3
   return 2
 }
+
+const minorUnitDigits = currencyMinorDigits
 
 function splitAmount(m: Money): { sign: string; major: string; frac: string } {
   if (!Number.isInteger(m.amount)) {

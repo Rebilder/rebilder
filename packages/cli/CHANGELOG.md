@@ -2,7 +2,11 @@
 
 Notable changes to the `rebilder` command-line tool. Exit codes are a stable contract and are never renumbered. Dates are the day each version reached npm.
 
-## Unreleased
+## 0.8.0 (2026-12-10)
+
+- `rebilder init` writes `llmsTxt: true` and `mcp: true` beside the `ask` line. The gateway serves neither `/llms.txt` nor `/mcp` without them, so a site that updates keeps its own addresses, and one that wants both adds the two lines. `/llms.txt` names where to ask the site and how to read any page as Markdown, and `/mcp` answers agents that connect over MCP once the key is set. The notes say to remove a line when the site already serves that address. The Next.js scaffold's matcher already hands the proxy both addresses. The Shopify scaffold sets `llmsTxt: true`, which serves the file at `/apps/rebilder/llms.txt`. The Nuxt middleware hands the gateway a `POST` to `/mcp` when `isMcpRoute` says it takes one, as it does for the ask path with `isAskRoute`. Needs `@rebilder/gateway` 0.11.0 or later.
+- `rebilder init` looks for an `/llms.txt` or `/mcp` your project already has, and leaves that line out of the config so yours keeps serving. It finds `public/llms.txt`, `static/llms.txt` or a route file for `/llms.txt`, and for `/mcp` a route or page file or an installed MCP server package such as `mcp-handler` or `@modelcontextprotocol/sdk`. A comment in the config says what was found, and the notes say which line to add to have the gateway serve that address. It looks with `--framework` too. The Shopify scaffold is unchanged, because it serves the file at `/apps/rebilder/llms.txt`.
+- New exports: `detectOwnAddresses(runtime)` returns what `init` found, with the type `OwnAddresses`.
 
 ## 0.7.1 (2026-12-07)
 

@@ -49,6 +49,21 @@ describe('local installation diagnostics', () => {
     ])
   })
 
+  it('reports a publicOrigin the gateway would ignore', () => {
+    const codes = (publicOrigin: string | undefined) =>
+      inspectGatewayConfig({ storeId: 'local', pages: true, publicOrigin }).checks.map(
+        (check) => check.code,
+      )
+    for (const ignored of ['http://localhost:3000', 'www.example.com', 'https://u:p@example.com']) {
+      expect(codes(ignored), ignored).toContain('public-origin-invalid')
+    }
+    expect(codes('https://www.example.com')).not.toContain('public-origin-invalid')
+    expect(codes(undefined)).not.toContain('public-origin-invalid')
+    expect(
+      inspectGatewayConfig({ storeId: 'local', pages: true, publicOrigin: 'nope' }).valid,
+    ).toBe(false)
+  })
+
   it('explains deliberate protocol-only wiring and disabled timeouts without rejecting them', () => {
     const report = inspectGatewayConfig({
       storeId: 'local',

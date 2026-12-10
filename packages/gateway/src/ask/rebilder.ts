@@ -16,13 +16,17 @@
 import { INTENT_HEADER_TOOL } from '@rebilder/events'
 import {
   askBodyOverLimit,
+  attachConnectorMcp,
   CONNECT_HEADER,
   CONNECT_NONCE_RE,
   DEFAULT_ASK_PATH,
   markConnectorAsk,
+  markdownAddress,
   NO_ASK,
+  readRequestText,
   resolveAskPath,
 } from '../core/ask'
+import { howToAskPage, howToAskResponse, type SiteAgentAddresses } from '../core/discovery'
 import { GATEWAY_VERSION } from '../version'
 
 /** Options for `createRebilderAsk`. */
@@ -67,6 +71,24 @@ export interface RebilderAskOptions {
    * Cloudflare.
    */
   clientKey?: (req: Request) => string | undefined
+  /**
+   * Forward `POST /mcp` to Rebilder's MCP server for this site, whose
+   * `ask_business` tool answers from the same pages as `/ask`, and name the
+   * address in llms.txt and on the ask page. Default `false`: `/mcp` is an
+   * address on your site, and it stays yours until you turn this on, here or
+   * with `config.mcp: true`. `config.mcp: false` turns it off either way.
+   * Each forwarded request counts against `clientLimit` like a question.
+   */
+  mcp?: boolean
+  /**
+   * Answer a `GET` with no question with a short markdown page saying how to
+   * ask. Default `true`. `false` answers it with `400` `missing_query`, as
+   * before the page existed. Through the gateway, `config.askPage` decides
+   * when it is set, and the page names the addresses the gateway names: your
+   * `publicOrigin`, your `mountPath` and your MCP server. Called from a route
+   * of your own, the page names the address the request came to.
+   */
+  askPage?: boolean
   /** Replace fetch (tests, custom runtimes). Default globalThis.fetch. */
   fetch?: typeof fetch
 }
@@ -79,6 +101,17 @@ const MAX_BODY_BYTES = 1_048_576
 const CLIENT = `gateway/${GATEWAY_VERSION}`
 const JSON_TYPE = 'application/json; charset=utf-8'
 const FORWARDED = 'ask.forwarded'
+/**
+ * The site's event for a forwarded MCP request, one for every request of the
+ * exchange. Rebilder records the question an `ask_business` call carries, so
+ * this event carries no question, and Rebilder's events ingest accepts it and
+ * does not store it (as with `ask.forwarded`): a question counts once. The
+ * site's own `onEvent` still sees every one.
+ */
+const MCP_FORWARDED = 'mcp.forwarded'
+/** The largest MCP request body forwarded, as the protocol handlers read. */
+const MAX_MCP_BODY_BYTES = 65_536
+const MCP_ACCEPT = 'application/json, text/event-stream'
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const DEFAULT_CLIENT_LIMIT = 30
 const CLIENT_WINDOW_MS = 60_000
@@ -155,11 +188,14 @@ const CONTROL_RE = /[\u0000-\u001f\u007f]/g
 const HEXTET_RE = /^[0-9a-f]{1,4}$/
 const IPV4_MAPPED_RE = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/
 
-type AskHook = (
-  req: Request,
-  query: string,
-  context?: { askPath?: string },
-) => Promise<Response | null>
+/** What the gateway hands the hook with each request (`GatewayConfig.ask`). */
+interface AskContext {
+  askPath?: string
+  askPage?: boolean
+  addresses?: SiteAgentAddresses
+}
+
+type AskHook = (req: Request, query: string, context?: AskContext) => Promise<Response | null>
 
 /**
  * An address as the limit counts it. An IPv6 address counts by its /64, the
@@ -318,12 +354,33 @@ async function readCapped(response: Response): Promise<string | null> {
  * request reached, which is the ask path when a site's own wrapper calls the
  * hook without the gateway's third argument.
  */
-function askPathOf(req: Request, context: { askPath?: string } | undefined): string {
+function askPathOf(req: Request, context: AskContext | undefined): string {
   if (typeof context?.askPath === 'string') return resolveAskPath(context.askPath)
   try {
     return resolveAskPath(new URL(req.url).pathname)
   } catch {
     return DEFAULT_ASK_PATH
+  }
+}
+
+/**
+ * The addresses the how-to-ask page names. Through the gateway they are the
+ * gateway's own (`siteAgentAddresses`), so the page is the one the gateway
+ * serves: on `publicOrigin`, under `mountPath`, with the MCP server when one
+ * is named. Called from a route of the site's own there is no config to read,
+ * so the page names the address the request came to and nothing else, made
+ * safe for markdown the same way (`markdownAddress`).
+ */
+function askPageAddresses(req: Request, context: AskContext | undefined): SiteAgentAddresses {
+  const named = context?.addresses
+  if (named !== undefined && typeof named.ask === 'string' && named.ask !== '') return named
+  const url = new URL(req.url)
+  return {
+    host: url.host,
+    mount: '',
+    ask: markdownAddress(`${url.origin}${askPathOf(req, context)}`),
+    markdown: false,
+    markdownUrls: false,
   }
 }
 
@@ -348,6 +405,18 @@ function rateLimited(retryAfter: string): Response {
     { error: 'rate_limited', message: 'Too many questions right now. Try again shortly.' },
     { 'retry-after': retryAfter },
   )
+}
+
+function missingQuery(): Response {
+  return jsonResponse(400, {
+    error: 'missing_query',
+    message: 'Provide a non-empty question via ?q=... or JSON {"query":"..."}.',
+  })
+}
+
+/** The media type of a `Content-Type` value, lowercased, without parameters. */
+function mediaType(value: string | null): string {
+  return (value ?? '').split(';')[0]!.trim().toLowerCase()
 }
 
 /**
@@ -458,10 +527,9 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
         jsonResponse(404, { error: 'not_found' })
   }
 
-  async function answer(req: Request, query: string): Promise<Response> {
-    const headers: Record<string, string> = {
-      accept: clean(req.headers.get('accept'), 256) ?? 'application/json',
-    }
+  /** Who asked: the asker's User-Agent, Referer and Signature-Agent, cleaned. Nothing else. */
+  function requesterHeaders(req: Request): Record<string, string> {
+    const headers: Record<string, string> = {}
     const agent = clean(req.headers.get('user-agent'), 512)
     if (agent !== undefined) headers['x-rebilder-requester-user-agent'] = agent
     const referer = clean(req.headers.get('referer'), 2048)
@@ -472,6 +540,14 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
     const signatureAgent = clean(req.headers.get('signature-agent'), 512)
     if (signatureAgent !== undefined) {
       headers['x-rebilder-requester-signature-agent'] = signatureAgent
+    }
+    return headers
+  }
+
+  async function answer(req: Request, query: string): Promise<Response> {
+    const headers: Record<string, string> = {
+      accept: clean(req.headers.get('accept'), 256) ?? 'application/json',
+      ...requesterHeaders(req),
     }
 
     const reply = await exchange('/v1/ask', headers, JSON.stringify({ query }), async (res) => {
@@ -512,30 +588,123 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
     return reply ?? unavailable()
   }
 
+  /**
+   * One `POST` at `/mcp`, forwarded to the site's MCP server on Rebilder's
+   * service. Sends the body, the MCP session and version headers, the asker's
+   * `Accept`, `User-Agent`, `Referer` and `Signature-Agent`, and the key. The
+   * gateway answers a `GET` or `DELETE` itself (`405`); any other method goes
+   * back to the site, which may serve its own page there.
+   *
+   * WHAT COMES BACK IS SERVED FROM THE SITE'S OWN ORIGIN, so only what the
+   * MCP server itself writes is passed on: a `200` with JSON or an event
+   * stream, a `202`, and a `4xx` with JSON. Anything else, such as an error
+   * page from a proxy in front of the service, becomes the gateway's own JSON.
+   * The `Content-Type` is always set here, never copied.
+   */
+  async function forwardMcp(req: Request): Promise<Response | null> {
+    if (req.method !== 'POST') return null
+    const limited = overLimit(req)
+    if (limited !== null) return limited
+    const body = await readRequestText(req, MAX_MCP_BODY_BYTES)
+    if (body === null) {
+      return jsonResponse(413, {
+        error: 'payload_too_large',
+        message: 'The request body is over 64 KiB.',
+      })
+    }
+    const headers: Record<string, string> = {
+      accept: clean(req.headers.get('accept'), 256) ?? MCP_ACCEPT,
+      ...requesterHeaders(req),
+    }
+    const session = clean(req.headers.get('mcp-session-id'), 256)
+    if (session !== undefined) headers['mcp-session-id'] = session
+    const version = clean(req.headers.get('mcp-protocol-version'), 32)
+    if (version !== undefined) headers['mcp-protocol-version'] = version
+
+    const reply = await exchange('/v1/mcp', headers, body, async (res) => {
+      if (res.status === 429) {
+        const raw = res.headers.get('retry-after')
+        const seconds = raw !== null && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN
+        await res.body?.cancel().catch(() => undefined)
+        return rateLimited(seconds >= 1 && seconds <= 86_400 ? String(seconds) : '60')
+      }
+      const type = mediaType(res.headers.get('content-type'))
+      // The site's own key refused, or no MCP server there: the asker cannot
+      // fix either, so both are the plain 503, like anything not the server's.
+      const relayed =
+        res.status === 202 ||
+        (res.status === 200 && (type === 'application/json' || type === 'text/event-stream')) ||
+        (res.status >= 400 &&
+          res.status < 500 &&
+          ![401, 403, 404].includes(res.status) &&
+          type === 'application/json')
+      if (!relayed) {
+        await res.body?.cancel().catch(() => undefined)
+        return unavailable()
+      }
+      const out: Record<string, string> = {
+        'cache-control': 'no-store',
+        [INTENT_HEADER_TOOL]: MCP_FORWARDED,
+      }
+      const replySession = clean(res.headers.get('mcp-session-id'), 256)
+      if (replySession !== undefined) out['mcp-session-id'] = replySession
+      const replyVersion = clean(res.headers.get('mcp-protocol-version'), 32)
+      if (replyVersion !== undefined) out['mcp-protocol-version'] = replyVersion
+      if (res.status === 202) {
+        // An accepted notification has no body to pass on.
+        await res.body?.cancel().catch(() => undefined)
+        return new Response(null, { status: 202, headers: out })
+      }
+      const text = await readCapped(res)
+      if (text === null) return unavailable()
+      out['content-type'] =
+        type === 'text/event-stream' ? 'text/event-stream; charset=utf-8' : JSON_TYPE
+      return new Response(text, { status: res.status, headers: out })
+    })
+    return reply ?? unavailable()
+  }
+
+  const pageByDefault = options.askPage !== false
+
   const hook: AskHook = async (req, query, context) => {
     try {
       if (query === '') {
         const nonce = req.headers.get(CONNECT_HEADER)
-        if (req.method === 'GET' && nonce !== null && CONNECT_NONCE_RE.test(nonce)) {
+        if (req.method === 'GET' && nonce !== null) {
           // Each attempt costs a request to the service, so it counts like a
-          // question, before anything is sent.
+          // question, before anything is sent. A nonce that is not well formed
+          // is refused here and sends nothing: it was never Rebilder's.
+          if (!CONNECT_NONCE_RE.test(nonce)) return missingQuery()
           return overLimit(req) ?? (await handshake(nonce, askPathOf(req, context)))
+        }
+        // A GET with no question asks how to ask. Through the gateway this
+        // page comes from `handleRequest`, and the gateway says here when it
+        // wants the 400 instead (`config.askPage: false`). Called by a route
+        // of the site's own, the hook's own `askPage` option decides. Either
+        // way there is one page: the same function writes it, from the
+        // gateway's addresses whenever the gateway handed them over.
+        if (req.method === 'GET' && (context?.askPage ?? pageByDefault)) {
+          return howToAskResponse(howToAskPage(askPageAddresses(req, context)))
         }
         // A posted question longer than the gateway reads arrives as no
         // question at all; say what is wrong with it.
         if (await askBodyOverLimit(req)) return tooLong()
-        return new Response(
-          '{"error":"missing_query","message":"Provide a non-empty question via ?q=... or JSON {\\"query\\":\\"...\\"}."}',
-          {
-            status: 400,
-            headers: { 'content-type': JSON_TYPE, 'cache-control': 'no-store' },
-          },
-        )
+        return missingQuery()
       }
       return overLimit(req) ?? (await answer(req, query))
     } catch {
       return null
     }
   }
-  return markConnectorAsk(hook)
+  return attachConnectorMcp(
+    markConnectorAsk(hook, { askPage: pageByDefault }),
+    async (req) => {
+      try {
+        return await forwardMcp(req)
+      } catch {
+        return null
+      }
+    },
+    options.mcp === true,
+  )
 }

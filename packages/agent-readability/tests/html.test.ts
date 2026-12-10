@@ -178,9 +178,16 @@ describe('raw text and RCDATA', () => {
   it('tokenizes thousands of raw-text tags in linear time without quadratic slowdown', () => {
     const count = 15_000
     const html = '<style></style>'.repeat(count) + '<p>visible</p>'
-    const started = performance.now()
+    // Processor time this thread used, not the wall clock: on a machine busy
+    // with other work the wall clock also counts the wait for a processor.
+    const cpuMs = (): number => {
+      const ofThread = (process as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage
+      const usage = ofThread ? ofThread.call(process) : process.cpuUsage()
+      return (usage.user + usage.system) / 1000
+    }
+    const started = cpuMs()
     const doc = tokenizeHtml(html)
-    const elapsedMs = performance.now() - started
+    const elapsedMs = cpuMs() - started
     expect(doc.elements.filter((e) => e.tag === 'style')).toHaveLength(count)
     expect(countedText(doc)).toBe('visible')
     expect(elapsedMs).toBeLessThan(1500)

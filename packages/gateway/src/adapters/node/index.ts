@@ -41,7 +41,7 @@
  * stream.
  */
 
-import { isAskRoute, MAX_ASK_BODY_BYTES } from '../../core/ask'
+import { isAskRoute, isMcpRoute, MAX_ASK_BODY_BYTES } from '../../core/ask'
 import { handleRequest } from '../../core/handle'
 import { applyNegotiationHeaders } from '../../core/negotiation'
 import type { GatewayConfig } from '../../core/types'
@@ -409,7 +409,9 @@ function ownServerOrigin(req: NodeRequestLike): string | undefined {
  *   ran first, so a question posted as JSON reaches the hook. No other request
  *   body is read. A read stream cannot be read again, so when the hook returns
  *   `null` or throws for that `POST`, `next()` hands the site's own route a
- *   body already read (see `GatewayConfig.ask`).
+ *   body already read (see `GatewayConfig.ask`). A `POST` to a protocol route
+ *   is read the same way when `config.protocols` is set, and a `POST` to
+ *   `/mcp` when the connector forwards it (`GatewayConfig.mcp`).
  * - Unexpected error after request parsing: `next()` — never crash the
  *   merchant's server, never leave the request hanging.
  */
@@ -423,9 +425,11 @@ const PROTOCOL_POST_PATHS = new Set([
 ])
 
 function isProtocolPostRoute(config: GatewayConfig, method: string, url: URL): boolean {
-  if (config.protocols === undefined || method !== 'POST') return false
+  if (method !== 'POST') return false
   const normalized = url.pathname.toLowerCase().replace(/\/+$/, '') || '/'
-  return PROTOCOL_POST_PATHS.has(normalized)
+  if (config.protocols !== undefined) return PROTOCOL_POST_PATHS.has(normalized)
+  // Without a handler, only `/mcp`, and only while the connector forwards it.
+  return isMcpRoute(config, method, url)
 }
 
 function setMergedPassthroughHeader(res: NodeResponseLike, name: string, value: string): void {

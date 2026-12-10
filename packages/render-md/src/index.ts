@@ -20,7 +20,7 @@ export type {
   ShippingSource,
 } from './types'
 
-export { formatMoney } from './money'
+export { currencyMinorDigits, formatMoney, toDecimalString } from './money'
 export { renderProductJsonLd } from './jsonld'
 export { renderCatalogMarkdown, renderPolicyMarkdown, renderProductMarkdown } from './markdown'
 
@@ -52,10 +52,19 @@ export type {
 
 export { renderCollectionMarkdown, renderDocumentMarkdown } from './documents/markdown'
 export {
+  MAX_BUSINESS_JSONLD_SERVICES,
+  renderBusinessJsonLd,
   renderCollectionJsonLd,
+  renderLocalBusinessJsonLd,
+  renderOpeningHoursJsonLd,
   renderPricingJsonLd,
+  renderServiceJsonLd,
+  type BusinessJsonLdSource,
+  type LocalBusinessSource,
+  type OpeningHoursJsonLd,
   type PricingEntityType,
   type RenderPricingJsonLdOptions,
+  type RenderServiceJsonLdOptions,
 } from './documents/jsonld'
 
 /**

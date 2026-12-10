@@ -91,3 +91,52 @@ export type {
   CapabilitySnapshotV1,
   ActionStatus,
 } from './capabilities'
+
+// Service-business capabilities: the availability snapshot served for
+// `availability.read` and the request/result pair for `booking.create`.
+export {
+  AVAILABILITY_SCHEMA_VERSION,
+  AVAILABILITY_LIMITS,
+  AVAILABILITY_BOOKING_MODES,
+  BOOKING_RESULT_STATUSES,
+  isIanaTimeZone,
+  parseAvailabilitySnapshot,
+  parseBookingRequest,
+  parseBookingResult,
+} from './availability'
+export type {
+  AvailabilityBookingMode,
+  AvailabilityServiceV1,
+  AvailabilitySlotV1,
+  AvailabilitySnapshotV1,
+  BookingCustomerV1,
+  BookingRequestV1,
+  BookingResultStatus,
+  BookingResultV1,
+} from './availability'
+
+// Merchant sharing: what Rebilder serves to a marketplace for one business
+// that switched sharing with it on, and the marketplace's confirmation after
+// deleting its copy.
+export {
+  MERCHANT_SHARE_SCHEMA_VERSION,
+  MERCHANT_SHARE_TOPICS,
+  MERCHANT_SHARE_LIMITS,
+  PARTS_OF_DAY,
+  parseMerchantShareResponse,
+  parseMerchantShareDeletionConfirm,
+} from './merchant-share'
+export type {
+  MerchantShareTopic,
+  PartOfDay,
+  MerchantShareWeekday,
+  MerchantShareIntervalV1,
+  MerchantShareHoursV1,
+  MerchantShareTopicV1,
+  MerchantShareDemandV1,
+  MerchantShareBookingsV1,
+  MerchantShareV1,
+  MerchantShareDeletionV1,
+  MerchantShareResponseV1,
+  MerchantShareDeletionConfirmV1,
+} from './merchant-share'

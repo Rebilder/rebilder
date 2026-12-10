@@ -15,6 +15,7 @@ import {
   SERVICE_PAGE_HTML,
   SERVICE_PAGE_URL,
 } from './page-fixtures'
+import { cpuMs } from './fixtures'
 
 function markdownOf(html: string, url: string): string {
   const copy = htmlToDocument(html, url)
@@ -376,11 +377,14 @@ describe('htmlToDocument: page text stays text', () => {
 describe('htmlToDocument: the work is in proportion to the page', () => {
   const URL_X = 'https://store.example.com/x'
 
-  /** Milliseconds a conversion took. Each of these took seconds before it was bounded. */
+  /**
+   * Milliseconds of processor time a conversion took. Each of these took
+   * seconds before it was bounded.
+   */
   function timed(html: string): number {
-    const start = performance.now()
+    const start = cpuMs()
     htmlToDocument(html, URL_X)
-    return performance.now() - start
+    return cpuMs() - start
   }
   const LIMIT_MS = 1_500
 

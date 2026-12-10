@@ -27,19 +27,34 @@ import {
   type AccessRuntime,
 } from './access'
 import {
+  advertisedAskPath,
   askInvitation,
   configuredAsk,
   buildAskIntent,
-  discoveryAskPath,
+  CONNECT_HEADER,
+  connectorMcp,
   extractAskQuery,
   extractSearchInterceptQuery,
   isAskRequest,
   isConnectAtDefaultAskPath,
+  isMcpPath,
+  mcpMethodNotAllowed,
   readAndStripAskIntent,
   resolveAskPath,
+  servesAskPage,
   withAskInvitation,
 } from './ask'
 import { classifyRequest } from './classify'
+import {
+  howToAskPage,
+  howToAskResponse,
+  LLMS_TXT_PATH,
+  llmsTxtOptions,
+  llmsTxtRecordedUrl,
+  llmsTxtResponse,
+  siteAgentAddresses,
+  siteLlmsTxt,
+} from './discovery'
 import { isHomePageRead, openingFor, withOpening } from './opening'
 import { buildEvent, emitEvent, ownRequestMark } from './events'
 import { markdownVariantPage } from './markdown-urls'
@@ -101,7 +116,8 @@ export async function handleRequest(
   const reqUrl = new URL(req.url)
   const askRoute =
     isAskRequest(req, reqUrl, config) || isConnectAtDefaultAskPath(req, reqUrl, config)
-  const askDiscovery = discoveryAskPath(config)
+  // The ask address as the public site serves it, for the `service-desc` link.
+  const askDiscovery = advertisedAskPath(config)
   const userAgent = req.headers.get('user-agent')
   // Rebilder's page reader reads pages to answer at /ask; the line that
   // points at /ask is not part of any page's facts.
@@ -121,6 +137,7 @@ export async function handleRequest(
     source?: ResponseSourceV0,
     protocolIntent?: Record<string, unknown>,
     profile?: CompatibilityProfile,
+    served?: { url?: string; status?: number },
   ): void => {
     if (config.onEvent === undefined) return
     emitEvent(
@@ -128,7 +145,7 @@ export async function handleRequest(
       buildEvent({
         storeId: config.storeId,
         detection,
-        url: req.url,
+        url: served?.url ?? req.url,
         accept: req.headers.get('accept') ?? undefined,
         referrer: req.headers.get('referer') ?? undefined,
         ...ownRequestMark(userAgent),
@@ -139,6 +156,7 @@ export async function handleRequest(
         ...(profile === undefined ? {} : { profile }),
         ...(source !== undefined ? { source } : {}),
         ...(protocolIntent !== undefined ? { protocolIntent } : {}),
+        ...(served?.status !== undefined ? { status: served.status } : {}),
       }),
     )
   }
@@ -194,6 +212,64 @@ export async function handleRequest(
   // read lands on another instance of the site.
   if (pageRead && isOwnPageRead(req)) return null
 
+  // ── /llms.txt (config.llmsTxt, off unless set) ────────────────────────────
+  //
+  // For everyone who asks, like a `.md` URL: it is a file with one
+  // representation. After access control, so a denied agent stays denied.
+  //
+  // THE SITE'S OWN FILE WINS where the adapter can see it (`runtime.site`):
+  // a 2xx answer that is not HTML is served as it is (`isSiteLlmsTxt`), so
+  // is a 304 to a client revalidating its copy, and the gateway makes its file
+  // for any other answer. A host with a catch-all
+  // fallback (an app shell, a rewrite of every path to `index.html`) answers
+  // 200 with HTML for an address it has no file for; that page is not an
+  // llms.txt, and its body is cancelled, not left unread.
+  //
+  // A read is recorded as rebilder.com and the WordPress plugin record it: the
+  // pass-through path (`html-variant`), `not-applicable`, status 200, at the
+  // file's own address, with `response.source` 'llms-txt' so a read of the
+  // file is counted as its own thing, never as a page or an answer.
+  if (
+    (req.method === 'GET' || req.method === 'HEAD') &&
+    reqUrl.pathname === LLMS_TXT_PATH &&
+    llmsTxtOptions(config) !== null
+  ) {
+    let own: Response | null = null
+    if (runtime?.site !== undefined) {
+      try {
+        own = await runtime.site()
+      } catch {
+        own = null // contained: the gateway's file is served instead
+      }
+      if (own !== null && isSiteLlmsTxt(own)) {
+        emit('html-variant', 'not-applicable')
+        return own
+      }
+    }
+    let body: string | null
+    try {
+      // Rebilder's page reader reads it for the site's pages; the section's
+      // addresses are not pages, so its copy has none.
+      body = await siteLlmsTxt(config, reqUrl, { section: !readerRead })
+    } catch {
+      body = null // contained: the site's own /llms.txt route, if any, serves
+    }
+    if (body !== null) {
+      // The site's answer is not sent, so its body is released now.
+      await own?.body?.cancel().catch(() => {})
+      emit('html-variant', 'not-applicable', LLMS_TXT_SOURCE, undefined, undefined, {
+        url: llmsTxtRecordedUrl(config, reqUrl) ?? req.url,
+        status: 200,
+      })
+      return llmsTxtResponse(body, req.method, { privateNoStore: readerRead })
+    }
+    if (own !== null) {
+      // The site's own answer, already fetched: served as it is, not fetched again.
+      emit('html-variant', 'not-applicable')
+      return own
+    }
+  }
+
   if (decision.path === 'protocol') {
     // Protocol route (/.well-known/ucp, /.well-known/agent-card.json, /mcp,
     // /acp, /a2a). When the merchant wired
@@ -205,6 +281,14 @@ export async function handleRequest(
     //
     // Sources are never consulted on this path, so coverage is
     // not-applicable — a protocol probe is not an Agent Miss.
+    //
+    // `/mcp` that no `protocols` handler answered goes to Rebilder's MCP
+    // server for this site when the site turned it on (config.mcp). The
+    // forwarder takes a POST. A GET (a stream) or a DELETE (the end of a
+    // session) gets 405 with `Allow: POST`, as Rebilder's own MCP server
+    // answers them; any other method comes back null and goes on to the
+    // site, like every protocol request nothing here answered.
+    const mcpForward = isMcpPath(reqUrl) ? connectorMcp(config) : undefined
     if (config.protocols !== undefined) {
       let response: Response | null
       try {
@@ -214,8 +298,10 @@ export async function handleRequest(
         // that trusts the header cannot be spoofed by a request that simply
         // sets it. Either path, the client's value never reaches the handler.
         let downstream: Request
+        // The forwarder may still need the body if the handler answers null.
+        const handed = mcpForward !== undefined && req.body !== null ? req.clone() : req
         if (config.verification === undefined) {
-          downstream = stripVerificationHeaders(req)
+          downstream = stripVerificationHeaders(handed)
         } else {
           // Web Bot Auth verification (Phase 3): pure crypto over the
           // injected key registry — no network. The verdict rides to the
@@ -231,7 +317,7 @@ export async function handleRequest(
           // Stamp straight from the original request. Stripping first would
           // rebuild the request once already, which consumes a POST body, and
           // the second rebuild here would then throw on the used body.
-          downstream = stampVerification(req, result)
+          downstream = stampVerification(handed, result)
         }
         response = await config.protocols(downstream)
       } catch {
@@ -253,6 +339,30 @@ export async function handleRequest(
         return response
       }
     }
+    if (mcpForward !== undefined && (req.method === 'GET' || req.method === 'DELETE')) {
+      emit('protocol', 'not-applicable')
+      return mcpMethodNotAllowed()
+    }
+    if (mcpForward !== undefined) {
+      let response: Response | null
+      try {
+        // The forwarder sends only the body and the headers it names; the
+        // client's verdict headers, cookies and authorization never leave.
+        response = await mcpForward(req)
+      } catch {
+        response = null
+      }
+      if (response !== null) {
+        const mcpIntent = readIntentSignalHeaders(response.headers)
+        try {
+          stripIntentSignalHeaders(response.headers)
+        } catch {
+          /* immutable headers — response serves unchanged */
+        }
+        emit('protocol', 'not-applicable', undefined, mcpIntent)
+        return response
+      }
+    }
     emit('protocol', 'not-applicable')
     return null
   }
@@ -265,6 +375,22 @@ export async function handleRequest(
   // contained to null fallthrough.
   if (askRoute && config.ask !== undefined) {
     const query = await extractAskQuery(req, reqUrl)
+    const askPage = servesAskPage(config)
+    const addresses = siteAgentAddresses(config, reqUrl)
+    // No question: the page saying how to ask. A request that names a
+    // connection nonce, well formed or not, goes to the hook as before: the
+    // hook confirms a real one and refuses anything else.
+    if (query === '' && req.method === 'GET' && !req.headers.has(CONNECT_HEADER) && askPage) {
+      if (addresses.ask !== undefined) {
+        // Recorded like a read of llms.txt (`html-variant`, `not-applicable`,
+        // status 200), with its own tool, so a view of the page is never
+        // counted as a question or an answer.
+        emit('html-variant', 'not-applicable', undefined, { tool: ASK_PAGE_TOOL }, undefined, {
+          status: 200,
+        })
+        return howToAskResponse(howToAskPage(addresses))
+      }
+    }
     let response: Response | null
     try {
       const askReq = req.method === 'POST' && req.body !== null ? req.clone() : req
@@ -278,7 +404,13 @@ export async function handleRequest(
         }
         downstream = stampVerification(askReq, result)
       }
-      response = await config.ask(downstream, query, { askPath: resolveAskPath(config.askPath) })
+      // The addresses go too, so a page the hook writes about this site
+      // (the connector's own how-to-ask page) names what the gateway names.
+      response = await config.ask(downstream, query, {
+        askPath: resolveAskPath(config.askPath),
+        askPage,
+        addresses,
+      })
     } catch {
       response = null
     }
@@ -452,10 +584,49 @@ export async function handleRequest(
 export interface GatewayRuntime {
   /** How this adapter reads the site's own pages for `config.pages`. */
   pages?: PageRuntime
+  /**
+   * The site's own response to this request, for an adapter that can get it
+   * before answering (the fetch middleware, the edge handler, the hosted
+   * gateway). Asked only for an address the gateway serves where the site has
+   * nothing (`/llms.txt`): a 2xx that is not HTML is the site's own and is
+   * served; anything else is not, and the gateway serves its own. When it is
+   * returned, the adapter must not ask the site again.
+   */
+  site?: () => Promise<Response>
+}
+
+/**
+ * Whether the site's own answer at `/llms.txt` is its own llms.txt: a 2xx
+ * whose content type is not HTML. A real llms.txt is `text/plain` or
+ * `text/markdown`, and an answer that names no type is taken as the site's
+ * file. A 404, a 5xx, a redirect, and a 200 with HTML (the app shell a
+ * catch-all fallback sends for every address) are not.
+ *
+ * A 304 is the site's own too. It answers a request that carried a validator
+ * (`If-None-Match`, `If-Modified-Since`), and the only copy a client can
+ * hold a validator for is the site's: the file the gateway makes carries
+ * none. Serving the gateway's file there would overwrite the copy the client
+ * already holds of the site's own.
+ */
+function isSiteLlmsTxt(response: Response): boolean {
+  if (response.status === 304) return true
+  if (response.status < 200 || response.status > 299) return false
+  const type = response.headers.get('content-type')
+  const essence = (type ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+  return essence !== 'text/html' && essence !== 'application/xhtml+xml'
 }
 
 /** `response.source` on the event for a copy `config.pages` made from the page. */
 const PAGE_SOURCE = 'page'
+
+/** `response.source` on the event for a read of the llms.txt the gateway serves. */
+const LLMS_TXT_SOURCE = 'llms-txt'
+
+/**
+ * `intent_signals.tool` on the event for a view of the page saying how to ask:
+ * a visit to the ask address, never a question or an answer.
+ */
+export const ASK_PAGE_TOOL = 'ask.page'
 
 interface PageCopyResult {
   rendering: { markdown: string; profile: CompatibilityProfile } | null

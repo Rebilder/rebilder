@@ -189,9 +189,14 @@ export function cellLink(label: string, url: string): string {
  */
 export { isIsoDate }
 
-/** 'YYYY-MM-DD' only — the form `HoursException.date` is specified in. */
+/**
+ * 'YYYY-MM-DD' only — the form `HoursException.date` is specified in — and a
+ * day that exists. `isIsoDate` carries the real-calendar check, so
+ * `2026-02-31` is dropped here as it is from every other date field, and the
+ * markdown and JSON-LD for the same exception can never disagree.
+ */
 export function isIsoDay(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && isIsoDate(value)
 }
 
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -200,10 +205,19 @@ const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/
  * A single interval is valid only if both ends are 'HH:MM' and it does not
  * wrap. Overnight spans are expressed as two intervals on two days; accepting
  * `22:00`–`02:00` here would make the same string mean two different things.
+ * Shared with the JSON-LD renderer so both formats accept the same intervals.
  */
-function isValidInterval(i: HoursInterval): boolean {
-  return HH_MM.test(i.opens) && HH_MM.test(i.closes) && i.closes > i.opens
+export function isValidHoursInterval(i: HoursInterval): boolean {
+  return (
+    typeof i.opens === 'string' &&
+    typeof i.closes === 'string' &&
+    HH_MM.test(i.opens) &&
+    HH_MM.test(i.closes) &&
+    i.closes > i.opens
+  )
 }
+
+const isValidInterval = isValidHoursInterval
 
 function intervalsText(intervals: HoursInterval[]): string {
   return intervals.map((i) => `${i.opens}-${i.closes}`).join(', ')

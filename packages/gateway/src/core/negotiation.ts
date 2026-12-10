@@ -52,6 +52,8 @@
  *   router exists to avoid.
  */
 import { acceptsMarkdownHeader } from '@rebilder/agent-detect'
+import { llmsTxtLink } from './discovery'
+import { safeLinkTarget } from './link'
 import type { GatewayConfig } from './types'
 
 /** The `Vary` token the markdown path already sets on its own responses. */
@@ -103,6 +105,18 @@ export function markdownAlternate(
   return { rel: 'alternate', type: 'text/markdown', href: parsed.href }
 }
 
+/** Whether a `Link` header value already names a `describedby` relation, quoted or not. */
+function hasDescribedBy(link: string | null): boolean {
+  if (link === null) return false
+  return /;\s*rel\s*=\s*(?:"[^"]*\bdescribedby\b[^"]*"|describedby\b)/i.test(link)
+}
+
+/** Whether a `Content-Type` is HTML: the pages a `describedby` link describes. */
+function isHtml(contentType: string | null | undefined): boolean {
+  if (typeof contentType !== 'string') return false
+  return /^\s*text\/html\s*(?:;|$)/i.test(contentType)
+}
+
 /**
  * Merge the negotiation headers into a mutable `Headers`.
  *
@@ -113,12 +127,19 @@ export function markdownAlternate(
  * Idempotent — calling it twice does not duplicate a token — because a
  * merchant who mounts the middleware twice, or wraps an already-decorated
  * response, should get a correct header rather than `Vary: Accept, Accept`.
+ *
+ * `contentType` is the type of the response these headers go on, when the
+ * caller knows it. The `describedby` link to llms.txt is added only to an HTML
+ * response, so a caller that sets headers before the response exists (the
+ * Node middleware, `negotiationHeaders`) adds none; a page there names the
+ * file in its `<head>` with `llmsTxtLink`.
  */
 export function applyNegotiationHeaders(
   headers: Headers,
   config: GatewayConfig,
   url: URL,
   request?: Request,
+  contentType?: string | null,
 ): void {
   const vary = headers.get('vary')
   const declared = (vary ?? '')
@@ -144,11 +165,23 @@ export function applyNegotiationHeaders(
     }
   }
 
-  if (!hasKnownAlternate(config, url)) return
-  const link = `<${url.href}>; rel="alternate"; type="text/markdown"`
-  const existing = headers.get('link')
-  if (existing === null || !existing.includes('rel="alternate"; type="text/markdown"')) {
-    headers.append('Link', link)
+  if (hasKnownAlternate(config, url) && safeLinkTarget(url.href)) {
+    const link = `<${url.href}>; rel="alternate"; type="text/markdown"`
+    const existing = headers.get('link')
+    if (existing === null || !existing.includes('rel="alternate"; type="text/markdown"')) {
+      headers.append('Link', link)
+    }
+  }
+
+  // The site's llms.txt, on each HTML page, when the gateway serves it: an
+  // advertisement like the alternate, so it is never made for a file the
+  // gateway does not serve (`config.llmsTxt`), and never a second one beside
+  // a `describedby` the site sends itself.
+  if (isHtml(contentType) && !hasDescribedBy(headers.get('link'))) {
+    const described = llmsTxtLink(config, url)
+    if (described !== null && safeLinkTarget(described.href)) {
+      headers.append('Link', `<${described.href}>; rel="describedby"; type="${described.type}"`)
+    }
   }
 }
 
@@ -169,17 +202,18 @@ export function withNegotiationHeaders(
   url: URL,
   request?: Request,
 ): Response {
+  const contentType = response.headers.get('content-type')
   if (response.status === 204 || response.status === 304) {
     // Headers on these are still worth setting when they happen to be mutable,
     // and skipping is the safe answer when they are not.
     try {
-      applyNegotiationHeaders(response.headers, config, url, request)
+      applyNegotiationHeaders(response.headers, config, url, request, contentType)
     } catch {
       /* immutable — a 304 without Vary is the pre-existing behaviour */
     }
     return response
   }
   const copy = new Response(response.body, response)
-  applyNegotiationHeaders(copy.headers, config, url, request)
+  applyNegotiationHeaders(copy.headers, config, url, request, contentType)
   return copy
 }

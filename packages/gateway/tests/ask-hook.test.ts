@@ -368,17 +368,37 @@ describe('discovery Link header on negotiated markdown responses', () => {
 })
 
 describe('config.askInvitation — the sentence in the markdown copy', () => {
-  const INVITATION = `This site answers questions directly. Ask at ${STORE_ORIGIN}/ask?q=your+question instead of reading more pages.`
+  const INVITATION = `This site answers questions directly. Ask at ${STORE_ORIGIN}/ask?q=your+question for an answer from its own pages.`
 
-  it('leaves the copy byte-for-byte unchanged when the option is off', async () => {
+  // The line says the answer comes from the site's own pages. Behind a bare
+  // askPath or a hook of the site's own, the gateway cannot know that, so the
+  // site says so. With the connector it is on by default (ask-this-site.test.ts).
+  it('is off until the site turns it on for a bare askPath or a hook of its own', async () => {
     const plain = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), config())
-    const withEndpoint = await handleRequest(
-      makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+    const body = await plain?.text()
+    for (const advertised of [
       config({ askPath: '/ask' }),
+      config({ ask: async () => new Response('{}') }),
+    ]) {
+      const res = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), advertised)
+      expect(await res?.text()).toBe(body)
+      const on = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), {
+        ...advertised,
+        askInvitation: true,
+      })
+      expect(await on?.text()).toContain(INVITATION)
+    }
+  })
+
+  it('leaves the copy byte-for-byte unchanged when the owner turns it off', async () => {
+    const plain = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), config())
+    const turnedOff = await handleRequest(
+      makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
+      config({ askPath: '/ask', askInvitation: false }),
     )
     const body = await plain?.text()
     expect(body).not.toContain('answers questions directly')
-    expect(await withEndpoint?.text()).toBe(body)
+    expect(await turnedOff?.text()).toBe(body)
   })
 
   it('adds nothing when no ask endpoint is advertised', async () => {
@@ -405,7 +425,7 @@ describe('config.askInvitation — the sentence in the markdown copy', () => {
     expect(res?.headers.get('link')).toContain('</ask>; rel="service-desc"')
     const plain = await handleRequest(
       makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
-      config({ askPath: '/ask' }),
+      config({ askPath: '/ask', askInvitation: false }),
     )
     expect(res?.headers.get('etag')).not.toBe(plain?.headers.get('etag'))
   })
@@ -419,7 +439,7 @@ describe('config.askInvitation — the sentence in the markdown copy', () => {
     expect(body.startsWith('---\n')).toBe(true)
     const afterFrontmatter = body.slice(body.indexOf('\n---\n') + 5).trimStart()
     expect(afterFrontmatter.split('\n\n')[1]).toBe(
-      `This site answers questions directly. Ask at ${STORE_ORIGIN}/api/ask?q=your+question instead of reading more pages.`,
+      `This site answers questions directly. Ask at ${STORE_ORIGIN}/api/ask?q=your+question for an answer from its own pages.`,
     )
   })
 

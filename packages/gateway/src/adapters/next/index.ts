@@ -34,14 +34,15 @@
  * ```
  */
 
-import { askInvitation, withAskInvitation } from '../../core/ask'
+import { askInvitation, discoveryOrigin, withAskInvitation } from '../../core/ask'
 import { isHomePageRead, openingFor, withOpening } from '../../core/opening'
 import { classifyRequest } from '../../core/classify'
 import { buildEvent, emitEvent, ownRequestMark } from '../../core/events'
 import { handleRequest, accessRuntimeFor } from '../../core/handle'
 import { evaluateAccess, accessDeniedResponse } from '../../core/access'
+import { askThisSiteSection, LLMS_TXT_TYPE, siteAgentAddresses } from '../../core/discovery'
 import { jsonErrorResponse, stripPathPrefix } from '../../core/http'
-import { generateLlmsTxt, type LlmsTxtOptions } from '../../core/llms-txt'
+import { composeLlmsTxt, type LlmsTxtOptions } from '../../core/llms-txt'
 import { markdownAlternate, withNegotiationHeaders } from '../../core/negotiation'
 import { markdownResponse, resolveMarkdownWithSource } from '../../core/render'
 import { generateSitemapMd, type SitemapMdOptions } from '../../core/sitemap-md'
@@ -135,6 +136,10 @@ export function createGatewayProxy(
 }
 
 export { withNegotiationHeaders } from '../../core/negotiation'
+// For the page `<head>` and an optional visible line, in a layout:
+//   const link = llmsTxtLink(gatewayConfig, SITE_URL)
+//   {link && <link rel={link.rel} type={link.type} href={link.href} />}
+export { askThisSite, llmsTxtLink } from '../../core/discovery'
 
 export interface GatewayRouteHandlerOptions {
   /**
@@ -229,10 +234,30 @@ export function createGatewayRouteHandler(
   }
 }
 
+/** Options for `createLlmsTxtRouteHandler`. */
+export interface LlmsTxtRouteHandlerOptions extends LlmsTxtOptions {
+  /**
+   * Put the `## Ask this site` section under the name and description: the
+   * ask address, the MCP address and how to read a page as markdown, each
+   * only where `config` serves it. Default `true`. `false` leaves the section
+   * out, so the file is the source and owner sections alone, as it was.
+   */
+  askSection?: boolean
+}
+
 /**
  * Build a GET route handler serving the store's llms.txt (see
  * core/llms-txt.ts for the generation contract and the honest scope note —
- * llms.txt is shipped because it is cheap, it is NOT the strategy).
+ * llms.txt is shipped because it is cheap, it is NOT the strategy). Under the
+ * name and description it carries the `## Ask this site` section, built from
+ * `config` for `options.baseUrl` (`askSection: false` leaves it out), then the
+ * source and owner sections. With the section, the whole file is on one
+ * origin: `config.publicOrigin` when it is set, as for every address the
+ * gateway names, else `baseUrl`'s.
+ *
+ * With `config.llmsTxt` set, the proxy serves `/llms.txt` itself and this
+ * route is not reached: put these options in `config.llmsTxt` instead, or
+ * leave `llmsTxt` unset to keep this route.
  *
  * ```ts
  * // app/llms.txt/route.ts
@@ -251,18 +276,33 @@ export function createGatewayRouteHandler(
  */
 export function createLlmsTxtRouteHandler(
   config: GatewayConfig,
-  options: LlmsTxtOptions,
+  options: LlmsTxtRouteHandlerOptions,
 ): (req: Request) => Promise<Response> {
+  const { askSection = true, ...llmsTxt } = options
   return async (): Promise<Response> => {
-    const body = await generateLlmsTxt(config, options)
-    return new Response(body, {
-      status: 200,
-      headers: {
-        'content-type': 'text/plain; charset=utf-8',
-        'cache-control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
-      },
-    })
+    if (!askSection) return llmsTxtRouteResponse(await composeLlmsTxt(config, llmsTxt, []))
+    // One origin for the whole file, chosen as for every other address the
+    // gateway names (`discoveryOrigin`): `config.publicOrigin`, else
+    // `baseUrl`'s own. The section and the sources' base URL both use it, so
+    // the ask address and the pages listed under it name the same site.
+    const given = new URL(llmsTxt.baseUrl)
+    const origin = discoveryOrigin(config, given)
+    const baseUrl =
+      origin === given.origin ? llmsTxt.baseUrl : `${origin}${given.pathname}${given.search}`
+    const lead = askThisSiteSection(siteAgentAddresses(config, new URL(baseUrl)))
+    return llmsTxtRouteResponse(await composeLlmsTxt(config, { ...llmsTxt, baseUrl }, lead))
   }
+}
+
+/** The llms.txt route's response: plain text, kept by shared caches for an hour. */
+function llmsTxtRouteResponse(body: string): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'content-type': `${LLMS_TXT_TYPE}; charset=utf-8`,
+      'cache-control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
+    },
+  })
 }
 
 /**

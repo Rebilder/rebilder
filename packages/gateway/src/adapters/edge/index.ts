@@ -72,9 +72,14 @@ export function createGatewayFetchHandler(
   const read: PageReader = (pageRequest) =>
     fallback !== undefined ? fallback(pageRequest) : fetch(pageRequest)
   return async (req: Request): Promise<Response> => {
+    // The origin is asked at most once for a request: by the core for
+    // `/llms.txt`, where the site's own file wins, or by the pass-through.
+    let origin: Promise<Response> | undefined
+    const pass = (): Promise<Response> =>
+      (origin ??= Promise.resolve(fallback !== undefined ? fallback(req) : fetch(req)))
     let response: Response | null = null
     try {
-      response = await handleRequest(req, config, { pages: { read } })
+      response = await handleRequest(req, config, { pages: { read }, site: pass })
     } catch {
       response = null // contained: a gateway failure serves the origin, not a 500
     }
@@ -84,7 +89,7 @@ export function createGatewayFetchHandler(
     // sits in front of a CDN more often than not, so this adapter is the one
     // where getting it wrong bites hardest.
     const url = new URL(req.url)
-    const passed = fallback !== undefined ? await fallback(req) : await fetch(req)
+    const passed = await pass()
     // With `config.notFound`, the origin's 404 or 410 to a markdown request
     // comes back as the markdown 404 with the same status (core/not-found.ts).
     const answered = withMarkdownNotFound(config, req, passed)

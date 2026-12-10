@@ -26,6 +26,7 @@
  * Zero new dependencies: Web Crypto is ambient in every supported runtime.
  */
 
+import { connectorMcp, isMcpPath, mcpMethodNotAllowed, resolveMountPath } from '../../core/ask'
 import { handleRequest } from '../../core/handle'
 import { jsonErrorResponse, stripPathPrefix } from '../../core/http'
 import type { GatewayConfig } from '../../core/types'
@@ -182,6 +183,40 @@ function canonicalStorefrontUrl(url: URL, pathPrefix: string): URL {
 }
 
 /**
+ * The config with `mountPath` set to the storefront subpath the proxy is
+ * served under, so every address the gateway names (`/ask`, `/mcp`,
+ * `/llms.txt`) is one the storefront answers: `/apps/rebilder/ask`, not `/ask`,
+ * which the storefront does not serve.
+ *
+ * Shopify names the subpath in the signed `path_prefix` param, because a
+ * merchant can rename it. Read only after the signature check, and only when
+ * it is a plain path; otherwise the default `/apps/rebilder`. A `mountPath`
+ * the config sets itself wins.
+ *
+ * One mounted copy per config and subpath, kept as long as the config is:
+ * `pages: true` keeps its page copies per config object, and a fresh object
+ * per request would start every request with none.
+ */
+function withStorefrontMount(config: GatewayConfig, signedUrl: URL): GatewayConfig {
+  if (config.mountPath !== undefined) return config
+  const signed = resolveMountPath(signedUrl.searchParams.get('path_prefix') ?? undefined)
+  const mountPath = signed === '' ? DEFAULT_PATH_PREFIX : signed
+  let byMount = MOUNTED.get(config)
+  if (byMount === undefined) {
+    byMount = new Map()
+    MOUNTED.set(config, byMount)
+  }
+  let mounted = byMount.get(mountPath)
+  if (mounted === undefined) {
+    mounted = { ...config, mountPath }
+    byMount.set(mountPath, mounted)
+  }
+  return mounted
+}
+
+const MOUNTED = new WeakMap<GatewayConfig, Map<string, GatewayConfig>>()
+
+/**
  * Build the app-proxy endpoint handler: `(req) => Promise<Response>`.
  *
  * `config` is either a `GatewayConfig` (one store — the self-hosting merchant)
@@ -237,8 +272,20 @@ export function createShopifyAppProxyHandler(
     // Resolution happens here and not a line earlier: everything above is the
     // authentication, and a multi-tenant resolver is a database read.
     const resolved = typeof config === 'function' ? await config(canonical, proxied) : config
-    const response = resolved === null ? null : await handleRequest(proxied, resolved)
+    const mounted = resolved === null ? null : withStorefrontMount(resolved, url)
+    const response = mounted === null ? null : await handleRequest(proxied, mounted)
     if (response !== null) return response
+    // The proxy has no site behind it: a method the MCP server does not take
+    // gets 405 here, where another adapter would hand it to the site. (The
+    // gateway itself answers a `GET` or `DELETE` so in every adapter.)
+    if (
+      mounted !== null &&
+      req.method !== 'POST' &&
+      isMcpPath(canonical) &&
+      connectorMcp(mounted) !== undefined
+    ) {
+      return mcpMethodNotAllowed()
+    }
     if (resolved !== null && fallback !== undefined) {
       try {
         const own = await fallback(canonical, proxied)

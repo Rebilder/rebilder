@@ -1,3 +1,4 @@
+import { publicOrigin } from './ask'
 import { pagesNeedOrigin, pagesOptions } from './pages'
 import type { GatewayConfig, SourceKind } from './types'
 
@@ -75,6 +76,15 @@ export function inspectGatewayConfig(config: GatewayConfig): GatewayConfigReport
         })
       }
     }
+  }
+  if (config.publicOrigin !== undefined && publicOrigin(config) === undefined) {
+    checks.push({
+      code: 'public-origin-invalid',
+      level: 'error',
+      message: 'publicOrigin must be an https address.',
+      nextStep:
+        'Set publicOrigin to the address your site is public at, such as https://www.example.com, or remove it to use the address each request names.',
+    })
   }
   if (sources.length === 0 && pages !== null) {
     // Nothing to connect: the pages themselves are the source.

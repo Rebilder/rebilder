@@ -64,13 +64,19 @@ export function createFetchMiddleware(config: GatewayConfig): FetchMiddleware {
     try {
       served = await handleRequest(request, config, {
         pages: { read: ownPageReader(request, render), visitor: true },
+        // The site's own answer comes first for `/llms.txt`: its own file wins.
+        site: render,
       })
     } catch {
       served = null // contained: a gateway failure serves the site, never a 500
     }
     if (served !== null) {
-      // The page was rendered to make its copy; its own response is not sent.
-      rendered?.then((response) => response.body?.cancel()).catch(() => {})
+      // The page was rendered to make its copy; its own response is not sent,
+      // unless it is the response being served (the site's own llms.txt).
+      const answer = served
+      rendered
+        ?.then((response) => (response === answer ? undefined : response.body?.cancel()))
+        .catch(() => {})
       return served
     }
     const downstream = await render()
@@ -146,5 +152,5 @@ export { withNegotiationHeaders } from '../../core/negotiation'
 export { handleRequest } from '../../core/handle'
 // For a middleware that hands the gateway only the requests it takes (Nitro):
 // whether a POST is a question at the ask path that `config.ask` answers.
-export { isAskRoute } from '../../core/ask'
+export { isAskRoute, isMcpRoute } from '../../core/ask'
 export type { GatewayConfig } from '../../core/types'

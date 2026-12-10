@@ -365,7 +365,7 @@ page we never scored is an `<error>`.
       <property name="notice" value="ARS measures format and retrievability. It does not measure whether the facts are true, or whether any assistant cites this page."/>
       <property name="url" value="https://basecamp-supply.example/products/alpine-trail-pack-28l"/>
       <property name="generatedAt" value="2026-08-05T00:00:00.000Z"/>
-      <property name="tool" value="rebilder 0.7.1"/>
+      <property name="tool" value="rebilder 0.8.0"/>
       <property name="specVersion" value="0.3.0"/>
       <property name="rulesetHash" value="1d07a1223b3460c3b4d37669c0970d67e9f7e60f121d861201e73dafc9b544b0"/>
       <property name="corpusHash" value="e88662472394316deb404ff02cde136b26a08a54439c52dcd299d80bc8fd9f9e"/>
@@ -415,10 +415,25 @@ set `REBILDER_STORE_ID` and `REBILDER_API_KEY`. A free account provides both at
 the key, the config sends nothing. `init` itself still makes no request.
 
 Answers are wired in too. With the same key set, your site answers questions
-at `/ask` from its own pages, with the page each answer came from. Rebilder
-reads the pages once your site confirms the connection, and keeps its copy
-current. Remove the `ask` line to leave it off. The Shopify scaffold has no
-`ask` line. See [rebilder.com/docs/ask](https://rebilder.com/docs/ask).
+at `/ask` from its own pages, with the page each answer came from, and at
+`/mcp` for agents that connect over MCP. Rebilder reads the pages once your
+site confirms the connection, and keeps its copy current. Remove the `ask` line
+to leave it off. The Shopify scaffold has no `ask` line. See
+[rebilder.com/docs/ask](https://rebilder.com/docs/ask).
+
+The generated config sets `llmsTxt: true`, which serves `/llms.txt` and links
+every HTML page to it. It tells agents where to ask your site and how to read
+any page as Markdown. It also sets `mcp: true`, which forwards `/mcp` to the
+MCP server Rebilder runs for your site. `init` looks for a file or route your
+project already has at either address, such as `public/llms.txt`,
+`app/llms.txt/route.ts` or `app/mcp/route.ts`, and for a package that runs an
+MCP server of your own. When it finds one it leaves that line out, so yours
+keeps serving, and prints what it found and the line to add. A route written
+in code has no file to find: if your site serves either address that way,
+remove that line. A site that set up the gateway before these
+options existed keeps its own `/llms.txt` and `/mcp` when it updates, and
+gets both by adding the two lines. The Shopify scaffold sets `llmsTxt: true`,
+which serves it at `/apps/rebilder/llms.txt` on your storefront.
 
 ---
 

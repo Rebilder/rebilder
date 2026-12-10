@@ -259,22 +259,24 @@ describe('event emission — onEvent can never block or break a response', () =>
   })
 
   it('does not await a slow onEvent (fire-and-forget)', async () => {
+    // The sink settles only when the test lets it. A response while it is
+    // still open shows it was not awaited, however busy the machine is.
+    let release: (() => void) | undefined
     let settled = false
     const { config } = collectingConfig({
       onEvent: () =>
-        new Promise<void>((resolve) =>
-          setTimeout(() => {
+        new Promise<void>((resolve) => {
+          release = () => {
             settled = true
             resolve()
-          }, 250),
-        ),
+          }
+        }),
     })
-    const start = performance.now()
     const res = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), config)
-    const elapsed = performance.now() - start
     expect(res?.status).toBe(200)
+    expect(release).toBeDefined() // the sink was called
     expect(settled).toBe(false) // response returned before the sink settled
-    expect(elapsed).toBeLessThan(200)
+    release?.()
   })
 })
 

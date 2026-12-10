@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RebilderEventV0 } from '@rebilder/events'
-import type { GatewayConfig } from '../src/index'
+import { createRebilderAsk, type GatewayConfig } from '../src/index'
 import { createGatewayProxy, createGatewayRouteHandler } from '../src/adapters/next/index'
 import {
   BROWSER_CHROME_HEADERS,
@@ -208,16 +208,23 @@ describe('createGatewayRouteHandler', () => {
     expect(await res.text()).toContain('$89.00')
   })
 
-  it('carries the ask invitation on the dedicated route when the option is on', async () => {
-    const plain = createGatewayRouteHandler(config({ askPath: '/ask' }))
-    expect(await (await plain(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS))).text()).not.toContain(
+  it('carries the ask invitation on the dedicated route by the rule every copy follows', async () => {
+    const INVITATION =
+      'This site answers questions directly. Ask at https://store.example.com/ask?q=your+question for an answer from its own pages.'
+    const body = async (over: Partial<GatewayConfig>) =>
+      (
+        await createGatewayRouteHandler(config(over))(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS))
+      ).text()
+    // A bare askPath: the site says when the line is true for what answers there.
+    expect(await body({ askPath: '/ask' })).not.toContain('answers questions directly')
+    expect(await body({ askPath: '/ask', askInvitation: false })).not.toContain(
       'answers questions directly',
     )
-    const invited = createGatewayRouteHandler(config({ askPath: '/ask', askInvitation: true }))
-    const res = await invited(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS))
-    expect(await res.text()).toContain(
-      'This site answers questions directly. Ask at https://store.example.com/ask?q=your+question instead of reading more pages.',
-    )
+    expect(await body({ askPath: '/ask', askInvitation: true })).toContain(INVITATION)
+    // The connector answers from the site's own pages: on by default.
+    const ask = createRebilderAsk({ apiKey: 'rblr_test_key_123', fetch: vi.fn() })
+    expect(await body({ ask })).toContain(INVITATION)
+    expect(await body({ ask, askInvitation: false })).not.toContain('answers questions directly')
   })
 
   it('strips the route prefix before consulting sources', async () => {

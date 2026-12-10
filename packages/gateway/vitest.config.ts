@@ -20,5 +20,9 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
     exclude: ['node_modules'],
+    // One test copies a page of 60,000 paragraphs. It takes a quarter of a
+    // second alone and has passed the default 5 seconds in CI, where every
+    // workspace tests at once. A test that hangs still fails.
+    testTimeout: 20_000,
   },
 })

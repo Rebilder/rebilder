@@ -12,6 +12,7 @@ import {
   PDP_PATH,
   PROTOCOL_CLIENT_HEADERS,
   SIGNATURE_ONLY_HEADERS,
+  cpuMs,
   makeRequest,
 } from './fixtures'
 
@@ -138,11 +139,12 @@ describe('classifyRequest — purity and speed', () => {
       makeRequest(PDP_PATH, GOOGLEBOT_HEADERS),
       makeRequest('/mcp', CHATGPT_SIGNED_HEADERS),
     ]
-    const start = performance.now()
+    // Processor time, so a machine busy with other work does not fail this.
+    const start = cpuMs()
     for (let i = 0; i < 1000; i++) {
       classifyRequest(requests[i % requests.length] as Request)
     }
-    const elapsed = performance.now() - start
+    const elapsed = cpuMs() - start
     // Generous bound: <1ms each on average would be 1000ms; require far less.
     expect(elapsed).toBeLessThan(500)
   })

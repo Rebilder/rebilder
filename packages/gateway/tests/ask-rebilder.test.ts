@@ -142,15 +142,18 @@ describe('createRebilderAsk: connection handshake', () => {
     expect(res?.status).toBe(404)
   })
 
-  it.each(['short', 'G'.repeat(32), 'a'.repeat(65), 'A'.repeat(32)])(
-    'treats a malformed nonce (%s) as a missing question',
+  it.each(['short', 'G'.repeat(32), 'a'.repeat(65), 'A'.repeat(32), ''])(
+    'refuses a malformed nonce (%s) with 400 and sends nothing, whatever askPage says',
     async (nonce) => {
       const { fetch, calls } = stub(() => ok())
-      const res = await createRebilderAsk({ apiKey: KEY, fetch })(
-        connect({ 'x-rebilder-connect': nonce }),
-        '',
-      )
-      expect(res?.status).toBe(400)
+      for (const askPage of [true, false, undefined]) {
+        const res = await createRebilderAsk({ apiKey: KEY, fetch, askPage })(
+          connect({ 'x-rebilder-connect': nonce }),
+          '',
+        )
+        expect(res?.status).toBe(400)
+        expect(await res?.json()).toMatchObject({ error: 'missing_query' })
+      }
       expect(calls).toHaveLength(0)
     },
   )
@@ -329,9 +332,29 @@ describe('createRebilderAsk: connecting at /ask through every adapter', () => {
 })
 
 describe('createRebilderAsk: no question', () => {
-  it('answers 400 without a network call', async () => {
+  it('answers a GET with the page saying how to ask, without a network call', async () => {
     const { fetch, calls } = stub(() => ok())
-    const res = await createRebilderAsk({ apiKey: KEY, fetch })(incoming(), '')
+    const res = await createRebilderAsk({ apiKey: KEY, fetch })(
+      new Request(`${STORE_ORIGIN}/ask`),
+      '',
+    )
+    expect(res?.status).toBe(200)
+    expect(res?.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    expect(res?.headers.get('cache-control')).toBe('no-store')
+    const body = (await res?.text()) ?? ''
+    expect(body.startsWith('# Ask store.example.com\n')).toBe(true)
+    expect(body).toContain(`\`GET ${STORE_ORIGIN}/ask?q={question}\``)
+    // A route of the site's own names no MCP address it cannot vouch for.
+    expect(body).not.toContain('/mcp')
+    expect(calls).toHaveLength(0)
+  })
+
+  it('answers a POST with no question 400 without a network call', async () => {
+    const { fetch, calls } = stub(() => ok())
+    const res = await createRebilderAsk({ apiKey: KEY, fetch })(
+      new Request(`${STORE_ORIGIN}/ask`, { method: 'POST', body: '{}' }),
+      '',
+    )
     expect(res?.status).toBe(400)
     expect(res?.headers.get('content-type')).toBe('application/json; charset=utf-8')
     expect(res?.headers.get('cache-control')).toBe('no-store')
@@ -960,8 +983,9 @@ describe('createRebilderAsk: one client cannot use up the site’s questions', (
       expect(refused.headers.get('retry-after')).toMatch(/^\d+$/)
     }
     expect(calls).toHaveLength(2)
-    // An empty question with no nonce sends nothing and is not counted.
-    expect((await hook(from(address), ''))!.status).toBe(400)
+    // An empty question with no nonce sends nothing and is not counted: it
+    // gets the page saying how to ask.
+    expect((await hook(from(address), ''))!.status).toBe(200)
     // The same count holds the client's questions.
     expect((await ask(hook, address)).status).toBe(429)
     expect((await ask(hook, { 'x-real-ip': '198.51.100.2' })).status).toBe(200)

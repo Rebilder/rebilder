@@ -2,7 +2,11 @@
 
 Notable changes to `@rebilder/render-md`. Dates are the day each version reached npm.
 
-## Unreleased
+## 0.6.0 (2026-12-10)
+
+- `renderServiceJsonLd` renders a service document as a schema.org `Service`, with `offers` when it has a price and `hoursAvailable` from its hours. `renderLocalBusinessJsonLd` renders a `LocalBusiness` with weekly hours and dated closures and special hours, and `renderOpeningHoursJsonLd` returns those `OpeningHoursSpecification` entries on their own.
+- `renderBusinessJsonLd({ name, url, hours, services })` returns the blocks for a business's own page: one `LocalBusiness` with its opening hours, then a `Service` for each of up to 50 services (`MAX_BUSINESS_JSONLD_SERVICES`), each naming the business as its `provider`. Only what you pass is printed: no hours means no `LocalBusiness` block, and nothing passed means an empty list.
+- A dated hours exception for a day that does not exist, such as `2026-02-31`, is now dropped from the markdown hours table as it is from every other date field.
 
 ## 0.5.1 (2026-12-07)
 

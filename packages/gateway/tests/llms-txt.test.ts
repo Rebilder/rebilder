@@ -187,10 +187,122 @@ describe('createLlmsTxtRouteHandler', () => {
     expect(res.headers.get('cache-control')).toContain('s-maxage=3600')
   })
 
-  it('body is exactly the generateLlmsTxt output', async () => {
+  it('body is the generateLlmsTxt output when the site serves nothing the section would name', async () => {
+    // No ask endpoint, no MCP server, and a page address returns HTML (no
+    // `pages`, no `.md` URLs): the section would say nothing true, so there
+    // is none and the file is exactly what it was.
     const handler = createLlmsTxtRouteHandler(config(), BASE_OPTIONS)
     const res = await handler(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))
     expect(await res.text()).toBe(await generateLlmsTxt(config(), BASE_OPTIONS))
+  })
+
+  it('puts the section under the description, saying only what the site serves', async () => {
+    const handler = createLlmsTxtRouteHandler(config({ pages: true }), BASE_OPTIONS)
+    const body = await (await handler(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))).text()
+    const generated = await generateLlmsTxt(config({ pages: true }), BASE_OPTIONS)
+    const head = `# ${BASE_OPTIONS.siteName}\n\n> ${BASE_OPTIONS.description}\n`
+    expect(generated.startsWith(head)).toBe(true)
+    expect(body.startsWith(head)).toBe(true)
+    // Everything generateLlmsTxt writes is still there, in the same order.
+    expect(body.endsWith(generated.slice(head.length))).toBe(true)
+    // No ask endpoint here, so the section only says how to read a page.
+    expect(body.slice(head.length, body.length - generated.length + head.length)).toBe(
+      "\n## Read this site\n\n- Pages as Markdown: request a page's own address with `Accept: text/markdown`.\n",
+    )
+  })
+
+  it('leaves the section out when asked to', async () => {
+    const options = { ...BASE_OPTIONS, askSection: false }
+    const handler = createLlmsTxtRouteHandler(
+      config({ askPath: '/ask', mcp: true, pages: true }),
+      options,
+    )
+    const body = await (await handler(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))).text()
+    expect(body).toBe(await generateLlmsTxt(config({ askPath: '/ask', pages: true }), BASE_OPTIONS))
+    expect(body).not.toContain('## Ask this site')
+  })
+
+  it('names the ask address and the MCP server when the config serves them', async () => {
+    const handler = createLlmsTxtRouteHandler(
+      config({ askPath: '/ask', mcp: true, pages: true, markdownUrls: true }),
+      BASE_OPTIONS,
+    )
+    const body = await (await handler(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))).text()
+    const origin = new URL(BASE_OPTIONS.baseUrl).origin
+    expect(body).toContain(`\n## Ask this site\n\n- [Ask a question](${origin}/ask?q={question}): `)
+    expect(body).toContain(`- [MCP server](${origin}/mcp): Call the \`ask_business\` tool`)
+    expect(body).toContain('or add `.md` to its path.')
+  })
+
+  it('names one origin in the whole file when publicOrigin and baseUrl differ', async () => {
+    const SITE = 'https://www.acme.example'
+    const seen: string[] = []
+    // A source that lists its pages on the base URL it is handed.
+    const listed = config({
+      askPath: '/ask',
+      mcp: true,
+      publicOrigin: SITE,
+      sources: {
+        policies: (base) => {
+          seen.push(base.href)
+          return [{ title: 'Shipping policy', url: new URL('/policies/shipping', base).href, body: 'x' }]
+        },
+      },
+    })
+    const handler = createLlmsTxtRouteHandler(listed, { ...BASE_OPTIONS, baseUrl: STORE_ORIGIN })
+    const body = await (await handler(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))).text()
+    expect(body).toContain(`- [Ask a question](${SITE}/ask?q={question})`)
+    expect(body).toContain(`- [MCP server](${SITE}/mcp)`)
+    expect(body).toContain(`- [Shipping policy](${SITE}/policies/shipping)`)
+    expect(body).not.toContain(STORE_ORIGIN)
+    expect(seen).toEqual([`${SITE}/`])
+
+    // Without the section the file is what it was: the sources on baseUrl.
+    const plain = createLlmsTxtRouteHandler(listed, {
+      ...BASE_OPTIONS,
+      baseUrl: STORE_ORIGIN,
+      askSection: false,
+    })
+    const before = await (await plain(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))).text()
+    expect(before).toContain(`- [Shipping policy](${STORE_ORIGIN}/policies/shipping)`)
+
+    // pages.origin is where pages are read, never an address to give, and a
+    // publicOrigin that is not https is ignored.
+    for (const over of [
+      { publicOrigin: undefined, pages: { origin: SITE } },
+      { publicOrigin: 'http://localhost:3000' },
+    ]) {
+      const local = createLlmsTxtRouteHandler(
+        { ...listed, ...over },
+        { ...BASE_OPTIONS, baseUrl: STORE_ORIGIN },
+      )
+      const kept = await (await local(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))).text()
+      expect(kept).toContain(`- [Ask a question](${STORE_ORIGIN}/ask?q={question})`)
+      expect(kept).toContain(`- [Shipping policy](${STORE_ORIGIN}/policies/shipping)`)
+      expect(kept).not.toContain(SITE)
+    }
+  })
+
+  // `markdownUrls` adds `.md` for the pages that have a copy; without `pages`
+  // a page with no source has none, so neither form is offered for every page.
+  it('says pages can be read as markdown only where every page can be', async () => {
+    const section = async (over: Partial<GatewayConfig>) => {
+      const handler = createLlmsTxtRouteHandler(config({ askPath: '/ask', ...over }), BASE_OPTIONS)
+      return (await handler(makeRequest('/llms.txt', BROWSER_CHROME_HEADERS))).text()
+    }
+    const urlsOnly = await section({ markdownUrls: true })
+    expect(urlsOnly).toContain('## Ask this site')
+    expect(urlsOnly).not.toContain('Pages as Markdown')
+    expect(urlsOnly).not.toContain('`.md`')
+    expect(await section({ pages: true })).toContain(
+      "- Pages as Markdown: request a page's own address with `Accept: text/markdown`.\n",
+    )
+    expect(await section({ pages: true, markdownUrls: true })).toContain(
+      "- Pages as Markdown: request a page's own address with `Accept: text/markdown`, or add `.md` to its path.\n",
+    )
+    expect(
+      await section({ markdownUrls: true, llmsTxt: { pagesAsMarkdown: true } }),
+    ).toContain('or add `.md` to its path.')
   })
 })
 

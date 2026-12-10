@@ -186,3 +186,18 @@ export function pathMatchedSources() {
     catalog: (url: URL) => (url.pathname === CATALOG_PATH ? catalog : null),
   }
 }
+
+// ---------------------------------------------------------------------------
+// Timing
+// ---------------------------------------------------------------------------
+
+/**
+ * Processor time this thread has used, in milliseconds. A speed check
+ * measures with this and not the wall clock: on a machine busy with other
+ * work the wall clock also counts the time the test waited for a processor.
+ */
+export function cpuMs(): number {
+  const ofThread = (process as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage
+  const usage = ofThread ? ofThread.call(process) : process.cpuUsage()
+  return (usage.user + usage.system) / 1000
+}

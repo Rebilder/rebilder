@@ -32,6 +32,7 @@ import {
   type FrontmatterFields,
   type RenderOptions,
 } from '@rebilder/render-md'
+import { safeLinkTarget } from './link'
 import type { GatewayConfig, GatewaySources, SourceKind, SourceResolver } from './types'
 
 /**
@@ -499,7 +500,10 @@ export function markdownResponse(
     headers['x-rebilder-profile-version'] = String(profile.version)
   }
   const links: string[] = []
-  if (canonicalUrl !== undefined) links.push(`<${canonicalUrl}>; rel="canonical"`)
+  // A request's Host can put `"`, `;` or `,` in the address: no Link for it.
+  if (canonicalUrl !== undefined && safeLinkTarget(canonicalUrl)) {
+    links.push(`<${canonicalUrl}>; rel="canonical"`)
+  }
   if (options?.askPath !== undefined) {
     links.push(`<${options.askPath}>; rel="service-desc"; type="application/json"`)
   }

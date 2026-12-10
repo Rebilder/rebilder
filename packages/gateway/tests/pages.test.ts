@@ -609,16 +609,30 @@ describe('config.pages: anything that goes wrong serves the site', () => {
   })
 
   it('stops waiting at timeoutMs and cancels the read', async () => {
-    let signal: AbortSignal | undefined
-    const fetch = vi.fn((request: Request) => {
-      signal = request.signal
-      return new Promise<Response>(() => {})
-    })
-    const { config: cfg } = config({ pages: { fetch, timeoutMs: 20 } })
-    const started = Date.now()
-    expect(await handleRequest(agent(), cfg)).toBeNull()
-    expect(Date.now() - started).toBeLessThan(1_000)
-    expect(signal?.aborted).toBe(true)
+    // On a clock the test moves, so a busy machine cannot change the answer.
+    vi.useFakeTimers()
+    try {
+      let signal: AbortSignal | undefined
+      const fetch = vi.fn((request: Request) => {
+        signal = request.signal
+        return new Promise<Response>(() => {})
+      })
+      const { config: cfg } = config({ pages: { fetch, timeoutMs: 20 } })
+      let res: Response | null | undefined
+      const pending = handleRequest(agent(), cfg).then((value) => {
+        res = value
+      })
+      while (fetch.mock.calls.length === 0) await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(19)
+      expect(res).toBeUndefined()
+      expect(signal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(res).toBeNull()
+      expect(signal?.aborted).toBe(true)
+      await pending
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

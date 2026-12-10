@@ -171,6 +171,30 @@ export async function generateLlmsTxt(
 }
 
 /**
+ * An llms.txt with a lead section: `# siteName`, the description as a
+ * blockquote when there is one, `lead` (already rendered lines, such as the
+ * `## Ask this site` section), then the auto sections and `sections`.
+ * Package-internal: the file the gateway serves itself and the Next route
+ * handler both use it. `generateLlmsTxt` keeps its own output unchanged.
+ */
+export async function composeLlmsTxt(
+  config: GatewayConfig,
+  options: { baseUrl: string; siteName: string; description?: string; sections?: LlmsTxtSection[] },
+  lead: readonly string[],
+): Promise<string> {
+  const lines: string[] = [`# ${sanitizeSingleLine(options.siteName)}`]
+  if (options.description !== undefined && options.description.trim() !== '') {
+    lines.push('', `> ${sanitizeSingleLine(options.description)}`)
+  }
+  lines.push(...lead)
+  const auto = await sourceSections(config, new URL(options.baseUrl))
+  for (const section of [...auto, ...(options.sections ?? [])]) {
+    lines.push(...renderSection(section))
+  }
+  return `${lines.join('\n')}\n`
+}
+
+/**
  * The sections the configured sources enumerate for `base`: Products, then
  * Pages, then Policies, each only when its source returns entries. Shared by
  * llms.txt and sitemap.md so the two list a store's pages the same way.

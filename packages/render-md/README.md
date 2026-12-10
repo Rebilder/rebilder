@@ -50,7 +50,13 @@ import {
   renderDocumentMarkdown,   // DocumentSource   → any single page: facts, hours, contact, actions, prose
   renderCollectionMarkdown, // CollectionSource → any listing page: link list or fact table
   renderCollectionJsonLd,   // CollectionSource → schema.org ItemList of positioned ListItems
+  renderServiceJsonLd,      // DocumentSource you know is a service → schema.org Service (offers when priced, hoursAvailable)
+  renderLocalBusinessJsonLd, // { name, url, hours } → schema.org LocalBusiness with weekly and dated hours
+  renderOpeningHoursJsonLd, // HoursSpec → OpeningHoursSpecification entries (weekly, and dated closures and special hours)
+  renderBusinessJsonLd,     // { name, url, hours, services } → the LocalBusiness and Service blocks for a business's own page
   formatMoney,           // { amount: 8900, currency: 'USD' } → "$89.00" (minor units in, deterministic, zero-decimal aware: ¥4,900)
+  toDecimalString,       // { amount: 1500, currency: 'KWD' } → "1.500" (the JSON-LD price string)
+  currencyMinorDigits,   // 'JPY' → 0, 'KWD' → 3, otherwise 2: convert typed prices to minor units with the same table
   // optional
   renderFrontmatter,     // { title, description, canonicalUrl, lastUpdated } → YAML frontmatter block, or ''
 } from '@rebilder/render-md'
@@ -78,7 +84,17 @@ Title (linked to canonical URL) → brand → price (`~~$120.00~~ $89.00` when a
 
 `updated` is an ISO 8601 date or datetime; `language` is a BCP 47 tag (`en`, `pt-BR`, `zh-Hant`, `zh-Hant-TW`, `es-419`).
 
-**`DocumentSource` has no `language` field on purpose.** There is no document JSON-LD renderer, so the only thing that consumes `language` would never see it, and a source field that silently renders nothing is a worse contract than an absent one. It arrives with `renderDocumentJsonLd`, which is unbuilt because choosing a schema.org `@type` per `DocumentKind` is an inference this package does not make: `DocumentKind` is an open union of merchant-supplied strings.
+**`DocumentSource` has no `language` field on purpose.** There is no general document JSON-LD renderer, so the only thing that consumes `language` would never see it, and a source field that silently renders nothing is a worse contract than an absent one. It arrives with `renderDocumentJsonLd`, which is unbuilt because choosing a schema.org `@type` per `DocumentKind` is an inference this package does not make: `DocumentKind` is an open union of merchant-supplied strings. `renderServiceJsonLd` is the one document renderer with a type, and the caller chooses it: nothing reads `kind`.
+
+## Services and hours as structured data
+
+`renderServiceJsonLd(doc, { provider })` renders a document the caller knows is a service as a schema.org `Service`. The first `money` fact becomes `offers`, priced as `renderPricingJsonLd` prices a plan (a range has no single `price`); a service with no `money` fact has no offer. The first valid `hours` fact becomes `hoursAvailable`. Every other scalar fact is an `additionalProperty`, so `{ label: 'Duration', value: { type: 'number', value: 45, unit: 'minutes' } }` reads as a 45-minute service. `provider` is only what the caller passes.
+
+`renderLocalBusinessJsonLd({ name, url, hours })` puts weekly hours in `openingHoursSpecification` and dated closures and special hours in `specialOpeningHoursSpecification`, each with `validFrom` and `validThrough` set to its date. `renderOpeningHoursJsonLd(hours)` returns those two lists on their own.
+
+`renderBusinessJsonLd({ name, url, hours, services })` returns the blocks for a business's own page in one call: a `LocalBusiness` with the hours, when they render to at least one entry, then a `Service` for each service document, each naming the business as its `provider`. It renders up to `MAX_BUSINESS_JSONLD_SERVICES` (50) services, in the order given, and leaves out one whose price range contradicts itself. A blank `name` and a `url` that is not http(s) are left out, a business with no hours has no `LocalBusiness` block, and with nothing passed the list is empty.
+
+Hours follow the markdown block's rules. A missing time zone or any malformed weekly interval drops the hours whole; a dated exception with a bad date or interval is dropped on its own. A weekday absent from `weekly` emits nothing (not stated), and a stated closure, weekly or dated, is `opens: '00:00'`, `closes: '00:00'`, the form search engines read as closed all day. An exception's note is its `description`. schema.org has no time zone property, so times are local to the business.
 
 Both are **gates, never transforms.** A value that passes is emitted byte-for-byte as supplied, casing included, because BCP 47 is case-insensitive and re-casing a merchant's tag would make our JSON-LD disagree with their own `<html lang>`. A value that fails is dropped from *every* representation at once, so a fact can never be good enough for the markdown and not the JSON-LD.
 

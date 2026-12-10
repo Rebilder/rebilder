@@ -22,7 +22,7 @@
  *   throws.
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   generateLlmsTxt,
   handleRequest,
@@ -570,18 +570,30 @@ describe('sourceTimeoutMs: a hanging resolver is a no-match', () => {
   })
 
   it('the default is 250ms when sourceTimeoutMs is not configured', async () => {
-    const started = performance.now()
-    const res = await handleRequest(makeRequest(DOCUMENT_PATH, CLAUDE_CODE_HEADERS), {
-      storeId: 'store_test',
-      sources: { document: hangs },
-    })
-    const elapsed = performance.now() - started
-    expect(res).toBeNull()
-    // Bounded on both sides: a much shorter default would cut off legitimate
-    // resolvers, and a much longer one would not bound anything worth
-    // bounding at the edge.
-    expect(elapsed).toBeGreaterThanOrEqual(200)
-    expect(elapsed).toBeLessThan(1000)
+    // On a clock the test moves, so a busy machine cannot change the answer.
+    vi.useFakeTimers()
+    try {
+      const resolver = vi.fn(hangs)
+      let res: Response | null | undefined
+      const pending = handleRequest(makeRequest(DOCUMENT_PATH, CLAUDE_CODE_HEADERS), {
+        storeId: 'store_test',
+        sources: { document: resolver },
+      }).then((value) => {
+        res = value
+      })
+      // The timeout starts when the resolver is called.
+      while (resolver.mock.calls.length === 0) await vi.advanceTimersByTimeAsync(0)
+      // Bounded on both sides: a much shorter default would cut off legitimate
+      // resolvers, and a much longer one would not bound anything worth
+      // bounding at the edge.
+      await vi.advanceTimersByTimeAsync(249)
+      expect(res).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(res).toBeNull()
+      await pending
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

@@ -4,7 +4,12 @@ Notable changes to `@rebilder/events`. Schema changes are versioned and additive
 
 Versions 0.3.0 and 0.4.0 were never published. Their changes first reached npm in 0.5.0 and are listed there.
 
-## Unreleased
+## 0.12.0 (2026-12-10)
+
+- Add the public `AvailabilitySnapshotV1` shape and strict parser for `availability.read`: services, open times as UTC instants, the business's time zone and how booking works. Snapshots reject unknown fields, slots for unknown services and slots whose length differs from the service.
+- Add `BookingRequestV1` and `BookingResultV1` with strict parsers for `booking.create`. A request carries one service, one start, the customer's name with an email or phone, and an idempotency key. Existing events remain valid.
+- `buildProtocolIntentSignals` names the capability of the MCP booking tools: `mcp.check_availability` records `requested_capability: 'availability.read'` and `mcp.book_appointment` records `'booking.create'`. Existing events remain valid.
+- Add `MerchantShareResponseV1` and `MerchantShareDeletionConfirmV1` with strict parsers, the shape a Rebilder business shares with a marketplace when it turns sharing with it on: its services, hours, request counts by demand topic and booking counts by service, week and part of day. It carries no customer details or question wording. Parsers reject unknown fields, totals that do not add up and anything over `MERCHANT_SHARE_LIMITS`. Existing events remain valid.
 
 ## 0.11.0 (2026-12-07)
 

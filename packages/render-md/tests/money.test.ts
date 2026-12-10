@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { formatMoney } from '../src/index'
+import { currencyMinorDigits, formatMoney, toDecimalString } from '../src/index'
+
+describe('currencyMinorDigits', () => {
+  it('is the table formatMoney and toDecimalString read amounts with', () => {
+    expect(currencyMinorDigits('JPY')).toBe(0)
+    expect(currencyMinorDigits('krw')).toBe(0)
+    expect(currencyMinorDigits('KWD')).toBe(3)
+    expect(currencyMinorDigits('IQD')).toBe(3)
+    expect(currencyMinorDigits('USD')).toBe(2)
+    expect(currencyMinorDigits('HUF')).toBe(2)
+    for (const [currency, amount] of [
+      ['JPY', 6500],
+      ['KWD', 1500],
+      ['USD', 6500],
+    ] as const) {
+      const digits = currencyMinorDigits(currency)
+      const decimal = toDecimalString({ amount, currency })
+      expect(decimal.includes('.') ? decimal.split('.')[1]!.length : 0).toBe(digits)
+    }
+  })
+})
 
 describe('formatMoney', () => {
   it('formats USD with symbol and two decimals', () => {

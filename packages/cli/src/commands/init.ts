@@ -32,6 +32,16 @@
  * variant architecture runs on: substantive values come from source-of-truth
  * fields, never from something we generated (source validation).
  *
+ * AN ADDRESS THE PROJECT ALREADY SERVES STAYS THE PROJECT'S. `llmsTxt: true`
+ * and `mcp: true` each hand the gateway an address on the site: `/llms.txt`,
+ * which the Next proxy and the Node middleware answer before the site's own
+ * routes, and `/mcp`, which every adapter does. So `init` looks for a file or
+ * route the project already has at either address, leaves that line out of
+ * the config, and prints what it found and the line that turns the gateway's
+ * on. A route written in code (an Express `app.get('/llms.txt')`) has no file
+ * name to find, which is why the generated file still says when to remove a
+ * line.
+ *
  * The mounting snippets mirror the recipes at rebilder.com/docs/adapters/*.
  */
 
@@ -197,6 +207,112 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
 }
 
+/** What the project already serves at an address the scaffold would turn on. */
+export interface OwnAddresses {
+  /** The file or route found for `/llms.txt`, as printed, or `null`. */
+  llmsTxt: string | null
+  /**
+   * What was found for `/mcp`, or `null`: a route or page file at that
+   * address, or a package the project installs to run an MCP server.
+   */
+  mcp: { by: 'file' | 'package'; found: string } | null
+}
+
+const NONE_OWN: OwnAddresses = { llmsTxt: null, mcp: null }
+
+/** The extensions a route file is written with. */
+const ROUTE_EXTENSIONS = ['ts', 'tsx', 'js', 'jsx', 'mjs'] as const
+
+/** Every file a route at one of these stems can be. */
+const routeFiles = (stems: readonly string[]): string[] =>
+  stems.flatMap((stem) => ROUTE_EXTENSIONS.map((extension) => `${stem}.${extension}`))
+
+/**
+ * Where a project keeps an llms.txt of its own: a file its host serves as it
+ * is, or the route file a framework serves at `/llms.txt`.
+ */
+const OWN_LLMS_TXT_FILES: readonly string[] = [
+  'public/llms.txt', // Next.js, Nuxt, Astro, Remix, React Router, Vite, express.static
+  'static/llms.txt', // SvelteKit
+  ...routeFiles([
+    'app/llms.txt/route', // Next.js app router
+    'src/app/llms.txt/route',
+    'pages/llms.txt', // Next.js pages router
+    'src/pages/llms.txt', // Astro, and Next.js pages under src/
+    'src/routes/llms.txt/+server', // SvelteKit
+    'server/routes/llms.txt', // Nuxt and Nitro
+    'server/routes/llms.txt.get',
+    'app/routes/llms[.]txt', // React Router and Remix
+  ]),
+]
+
+/**
+ * Where a project keeps something of its own at `/mcp`: an MCP server route,
+ * or a page people read. With `mcp: true` and a key the gateway forwards a
+ * `POST` there and answers a `GET` with `405`, so either one would stop
+ * serving.
+ */
+const OWN_MCP_FILES: readonly string[] = [
+  ...routeFiles([
+    'app/mcp/route', // Next.js app router
+    'src/app/mcp/route',
+    'app/[transport]/route', // the mcp-handler layout, which serves /mcp
+    'src/app/[transport]/route',
+    'app/mcp/page',
+    'src/app/mcp/page',
+    'pages/mcp', // Next.js pages router
+    'src/pages/mcp', // Astro endpoints, and Next.js pages under src/
+    'src/routes/mcp/+server', // SvelteKit
+    'server/routes/mcp', // Nuxt and Nitro
+    'server/routes/mcp.post',
+    'app/routes/mcp', // React Router and Remix
+  ]),
+  'src/routes/mcp/+page.svelte',
+  'pages/mcp.vue',
+  'app/pages/mcp.vue',
+  'src/pages/mcp.astro',
+]
+
+/**
+ * Packages a project installs to run an MCP server of its own. Its route is
+ * usually written in code, where no file name shows it, and `/mcp` is where
+ * these packages' own guides mount it.
+ */
+const OWN_MCP_DEPENDENCIES: readonly string[] = [
+  'mcp-handler',
+  '@vercel/mcp-adapter',
+  '@modelcontextprotocol/sdk',
+  '@hono/mcp',
+  'fastmcp',
+]
+
+async function firstExisting(runtime: CliRuntime, files: readonly string[]): Promise<string | null> {
+  for (const file of files) {
+    if ((await runtime.readFile(file)) !== null) return file
+  }
+  return null
+}
+
+/**
+ * What the project in the working directory already serves at `/llms.txt`
+ * and `/mcp`. Reads file names and `package.json`, like the framework
+ * detection, and nothing else.
+ */
+export async function detectOwnAddresses(runtime: CliRuntime): Promise<OwnAddresses> {
+  const dependencies = await readDependencies(runtime)
+  const mcpPackage = OWN_MCP_DEPENDENCIES.find((name) => name in dependencies)
+  const mcpFile = await firstExisting(runtime, OWN_MCP_FILES)
+  return {
+    llmsTxt: await firstExisting(runtime, OWN_LLMS_TXT_FILES),
+    mcp:
+      mcpFile !== null
+        ? { by: 'file', found: mcpFile }
+        : mcpPackage !== undefined
+          ? { by: 'package', found: `"${mcpPackage}" in package.json` }
+          : null,
+  }
+}
+
 export async function runInit(command: InitCommand, runtime: CliRuntime): Promise<Scaffold> {
   let framework: Framework
   let detection: string
@@ -216,7 +332,10 @@ export async function runInit(command: InitCommand, runtime: CliRuntime): Promis
     detection = detected.reason
   }
 
-  return { ...SCAFFOLDS[framework], framework, detection }
+  // Whichever way the framework was chosen: `--framework` names the adapter,
+  // not what the project already serves.
+  const own = await detectOwnAddresses(runtime)
+  return { ...SCAFFOLDS[framework](own), framework, detection }
 }
 
 /**
@@ -237,8 +356,44 @@ const PAGES_ORIGIN_NOTE =
   'Pages are read from your own site. Behind a reverse proxy on the same machine that needs nothing more. In a container or on a hosting platform, set `pages: { origin: "https://www.example.com" }` to your site address.'
 
 /** Says what the `ask` line in the generated config does. Left off the Shopify scaffold. */
-const ASK_NOTE =
-  'Answers are wired in too. With the key set, your site answers questions at `/ask` from its own pages. Rebilder reads the pages once your site confirms the connection, and keeps its copy current. Remove the `ask` line to leave it off.'
+const askNote = (own: OwnAddresses): string =>
+  `Answers are wired in too. With the key set, your site answers questions at \`/ask\` from its own pages${
+    own.mcp === null ? ', and at `/mcp` for agents that connect over MCP' : ''
+  }. Rebilder reads the pages once your site confirms the connection, and keeps its copy current. Remove the \`ask\` line to leave it off.`
+
+const LLMS_TXT_LINE_NOTE =
+  '`llmsTxt: true` serves `/llms.txt`. It tells agents where to ask your site and how to read any page as Markdown, and every HTML page links to it.'
+const MCP_LINE_NOTE =
+  '`mcp: true` forwards `/mcp` to the MCP server Rebilder runs for your site.'
+
+/**
+ * Says what `llmsTxt: true` and `mcp: true` do, for the lines the generated
+ * config has, and what was found for a line it leaves out. Left off the
+ * Shopify scaffold.
+ */
+function addressNotes(own: OwnAddresses): string[] {
+  if (own.llmsTxt === null && own.mcp === null) {
+    return [
+      `${LLMS_TXT_LINE_NOTE} ${MCP_LINE_NOTE} If your site already serves either address, remove that line; with the fetch middleware or the edge handler a \`/llms.txt\` your site serves wins anyway.`,
+    ]
+  }
+  return [
+    own.llmsTxt === null
+      ? `${LLMS_TXT_LINE_NOTE} If your site already serves that address, remove the line; with the fetch middleware or the edge handler a \`/llms.txt\` your site serves wins anyway.`
+      : `Your project has its own llms.txt (${own.llmsTxt}), so the config has no \`llmsTxt\` line and your file keeps serving. To have the gateway serve \`/llms.txt\`, with where to ask your site and how to read any page as Markdown, add \`llmsTxt: true\`, or \`llmsTxt: { sections }\` to keep your own sections in it.`,
+    own.mcp === null
+      ? `${MCP_LINE_NOTE} If your site already serves that address, remove the line.`
+      : `${
+          own.mcp.by === 'file'
+            ? `Your project has something of its own at \`/mcp\` (${own.mcp.found}), so the config has no \`mcp\` line and it keeps serving.`
+            : `Your project installs an MCP server package (${own.mcp.found}), so the config has no \`mcp\` line and \`/mcp\` stays yours.`
+        } To forward \`POST /mcp\` to the MCP server Rebilder runs for your site, add \`mcp: true\`.`,
+  ]
+}
+
+/** Says what `llmsTxt: true` does on the Shopify app proxy. */
+const SHOPIFY_LLMS_TXT_NOTE =
+  '`llmsTxt: true` serves your llms.txt at `/apps/rebilder/llms.txt` on your storefront, with what your sources list. Once your sources answer for every page, `llmsTxt: { pagesAsMarkdown: true }` also tells agents how to read one as Markdown.'
 
 const SHARED_NOTES: readonly string[] = [
   'Add a resolver under `sources` for a page whose copy should say more than the page does. Every value a resolver states, such as a price, stock, hours or policy text, comes from the fields you return. The gateway never invents one.',
@@ -247,8 +402,56 @@ const SHARED_NOTES: readonly string[] = [
   `Run \`rebilder check <url>\` before and after to see what changed. Sending a Markdown copy from the page address is D2.1 (${DEFAULT_RULESET.weights['machine-representation.negotiated-response'] ?? 0} points) and unlocks D2.3 and D2.4.`,
 ]
 
+/** The comment above the `ask` line, for the addresses the config turns on. */
+function askComment(own: OwnAddresses): string {
+  const mcp = own.mcp === null
+  const llmsTxt = own.llmsTxt === null
+  const first = mcp
+    ? `  // With your key set, /ask answers questions from this site's own pages, and
+  // /mcp does the same for agents that connect over MCP.${llmsTxt ? ' /llms.txt names both.' : ''}`
+    : `  // With your key set, /ask answers questions from this site's own pages.${
+        llmsTxt
+          ? `
+  // /llms.txt names the address.`
+          : ''
+      }`
+  return `${first}
+  // Rebilder reads the pages and keeps its copy current. Remove to turn it off.`
+}
+
+/** The `llmsTxt` line, or the comment that stands in for it. */
+function llmsTxtLines(own: OwnAddresses): string {
+  if (own.llmsTxt !== null) {
+    return `  // No llmsTxt line: this project has its own llms.txt
+  // (${own.llmsTxt}), and it keeps serving. To have the gateway
+  // serve /llms.txt, with where to ask and how to read a page as Markdown,
+  // add llmsTxt: true, or llmsTxt: { sections } to keep your own sections.`
+  }
+  return `  // /llms.txt tells agents where to ask and how to read a page as Markdown.
+  // If your site serves its own, remove this line or move its sections into
+  // llmsTxt: { sections }.
+  llmsTxt: true,`
+}
+
+/** The `mcp` line, or the comment that stands in for it. */
+function mcpLines(own: OwnAddresses): string {
+  if (own.mcp !== null) {
+    return own.mcp.by === 'file'
+      ? `  // No mcp line: this project has something of its own at /mcp
+  // (${own.mcp.found}), and it keeps serving. To forward POST /mcp to
+  // Rebilder's MCP server for this site, add mcp: true.`
+      : `  // No mcp line: this project installs an MCP server package
+  // (${own.mcp.found}), and /mcp stays yours. To forward
+  // POST /mcp to Rebilder's MCP server for this site, add mcp: true.`
+  }
+  return `  // Forwards POST /mcp to Rebilder's MCP server for this site. Remove this
+  // line if your site serves something of its own at /mcp.
+  mcp: true,`
+}
+
 const configBody = (
   pages: boolean,
+  own: OwnAddresses,
 ): string => `import ${pages ? '{ createRebilderAsk, type GatewayConfig }' : 'type { GatewayConfig }'} from '@rebilder/gateway'
 import { createHttpEventSink } from '@rebilder/events'
 
@@ -301,23 +504,30 @@ export const gatewayConfig: GatewayConfig = {
       return null
     },
     // TODO: policies, catalog, document, collection — add the ones you have.
-  },`
+  },
+  // Serves llms.txt under the app proxy: /apps/rebilder/llms.txt.
+  llmsTxt: true,`
   }${
     pages
       ? `
-  // With your key set, /ask answers questions from this site's own pages.
-  // Rebilder reads the pages and keeps its copy current. Remove to turn it off.
-  ask: createRebilderAsk({ apiKey }),`
+${askComment(own)}
+  ask: createRebilderAsk({ apiKey }),
+${llmsTxtLines(own)}
+${mcpLines(own)}`
       : ''
   }
   onEvent: (event) => sink?.emit(event),
 }
 `
 
+type ScaffoldBody = Omit<Scaffold, 'framework' | 'detection'>
+
 /**
  * A config file plus one mounting snippet, commented out below it: the
  * snippet belongs in a different file, and a scaffold that compiled it here
- * would import the framework into the config module.
+ * would import the framework into the config module. Returned as a function
+ * of what the project already serves, which decides the `llmsTxt` and `mcp`
+ * lines.
  */
 function scaffold(
   suggestedPath: string,
@@ -325,27 +535,37 @@ function scaffold(
   notes: readonly string[],
   /**
    * `auto`: the adapter finds a safe address to read pages from. `origin`: it
-   * may need to be told one. `off`: no `pages` line (the Shopify app proxy
-   * serves a storefront it does not render).
+   * may need to be told one. `off`: no `pages` line, and `llmsTxt: true` to
+   * serve llms.txt without it (the Shopify app proxy serves a storefront it
+   * does not render).
    */
   pages: 'auto' | 'origin' | 'off' = 'auto',
-): Omit<Scaffold, 'framework' | 'detection'> {
+): (own: OwnAddresses) => ScaffoldBody {
   const [header = '', ...body] = mount.trim().split('\n')
   const commented = body.map((line) => (line === '' ? '//' : `// ${line}`))
   const pageNotes =
-    pages === 'off' ? [] : pages === 'origin' ? [PAGES_NOTE, PAGES_ORIGIN_NOTE] : [PAGES_NOTE]
-  const askNotes = pages === 'off' ? [] : [ASK_NOTE]
-  return {
-    suggestedPath,
-    language: 'ts',
-    notes: [...notes, ...pageNotes, ...SHARED_NOTES, ...askNotes],
-    contents: `${configBody(pages !== 'off')}\n${header}\n//\n${commented.join('\n')}\n`,
+    pages === 'off'
+      ? [SHOPIFY_LLMS_TXT_NOTE]
+      : pages === 'origin'
+        ? [PAGES_NOTE, PAGES_ORIGIN_NOTE]
+        : [PAGES_NOTE]
+  return (found) => {
+    // The Shopify app proxy serves its own subpath of a storefront it does
+    // not render: nothing in the app's project is at either address.
+    const own = pages === 'off' ? NONE_OWN : found
+    const askNotes = pages === 'off' ? [] : [askNote(own), ...addressNotes(own)]
+    return {
+      suggestedPath,
+      language: 'ts',
+      notes: [...notes, ...pageNotes, ...SHARED_NOTES, ...askNotes],
+      contents: `${configBody(pages !== 'off', own)}\n${header}\n//\n${commented.join('\n')}\n`,
+    }
   }
 }
 
 const DOCS = 'https://rebilder.com/docs/adapters'
 
-const SCAFFOLDS: Record<Framework, Omit<Scaffold, 'framework' | 'detection'>> = {
+const SCAFFOLDS: Record<Framework, (own: OwnAddresses) => ScaffoldBody> = {
   next: scaffold(
     'lib/gateway-config.ts',
     `
@@ -453,15 +673,18 @@ export const handle: Handle = ({ event, resolve }) => gateway(event.request, () 
     'server/utils/gateway-config.ts',
     `
 /* ── server/middleware/rebilder.ts (Nuxt and Nitro; h3 helpers are auto-imported) ── */
-import { handleRequest, isAskRoute, negotiationHeaders } from '@rebilder/gateway/fetch'
+import { handleRequest, isAskRoute, isMcpRoute, negotiationHeaders } from '@rebilder/gateway/fetch'
 import { gatewayConfig } from '../utils/gateway-config'
 
 export default defineEventHandler(async (event) => {
   const url = getRequestURL(event)
   // Pages are GET and HEAD. A POST goes to the gateway only when it is a
-  // question the ask path answers, so every other body stays for your routes.
+  // question for the ask path or an MCP request, so every other body stays
+  // for your routes.
   const page = event.method === 'GET' || event.method === 'HEAD'
-  if (!page && !isAskRoute(gatewayConfig, event.method, url)) return
+  const taken =
+    isAskRoute(gatewayConfig, event.method, url) || isMcpRoute(gatewayConfig, event.method, url)
+  if (!page && !taken) return
   const served = await handleRequest(toWebRequest(event), gatewayConfig)
   if (served) return served
   for (const [name, value] of negotiationHeaders(gatewayConfig, url)) {

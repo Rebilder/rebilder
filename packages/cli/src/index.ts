@@ -68,5 +68,11 @@ export {
   ARS_NOTICE_LINES,
   TELEMETRY_LINES,
 } from './disclosure'
-export { FRAMEWORKS, detectFramework, type Framework } from './commands/init'
+export {
+  FRAMEWORKS,
+  detectFramework,
+  detectOwnAddresses,
+  type Framework,
+  type OwnAddresses,
+} from './commands/init'
 export { BADGE_ORIGIN } from './commands/badge'

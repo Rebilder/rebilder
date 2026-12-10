@@ -182,6 +182,23 @@ describe('buildProtocolIntentSignals', () => {
     })
   })
 
+  it('names the capability of the two MCP booking tools', () => {
+    expect(buildProtocolIntentSignals({ tool: 'mcp.check_availability', resultCount: 12 })).toEqual({
+      tool: 'mcp.check_availability',
+      capability_version: 1,
+      requested_capability: 'availability.read',
+      result_count: 12,
+    })
+    expect(
+      buildProtocolIntentSignals({ tool: 'mcp.book_appointment', actionStatus: 'requested' }),
+    ).toEqual({
+      tool: 'mcp.book_appointment',
+      capability_version: 1,
+      requested_capability: 'booking.create',
+      action_status: 'requested',
+    })
+  })
+
   it('ignores negative or non-integer result counts', () => {
     expect(buildProtocolIntentSignals({ tool: 't', resultCount: -1 })).toEqual({ tool: 't' })
     expect(buildProtocolIntentSignals({ tool: 't', resultCount: 1.5 })).toEqual({ tool: 't' })

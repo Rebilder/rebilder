@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { runCli } from '../src/cli'
 import { mapWithConcurrency } from '../src/commands/check'
 import { runBadge } from '../src/commands/badge'
-import { detectFramework, FRAMEWORKS, runInit } from '../src/commands/init'
+import { detectFramework, detectOwnAddresses, FRAMEWORKS, runInit } from '../src/commands/init'
 import { LINKED_PARITY_NOTE } from '../src/markdown-copy'
 import { createFakeRuntime, evidenceOutcome, FIXTURES, loadEvidence } from './support'
 
@@ -294,6 +294,49 @@ describe('init', () => {
       /^ {2}ask: createRebilderAsk\(\{ apiKey \}\),$/m,
     )
     expect(scaffold.notes.join('\n')).toContain('your site answers questions at `/ask`')
+    expect(scaffold.notes.join('\n')).toContain('at `/mcp` for agents that connect over MCP')
+  })
+
+  it.each(FRAMEWORKS.filter((framework) => framework !== 'shopify'))('the %s scaffold turns on /llms.txt and /mcp, and says how to keep your own', async (framework) => {
+    const scaffold = await runInit(
+      { name: 'init', framework, format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    const notes = scaffold.notes.join('\n')
+    expect(notes).toContain('`llmsTxt: true` serves `/llms.txt`.')
+    expect(notes).toContain('`mcp: true` forwards `/mcp`')
+    expect(notes).toContain('If your site already serves either address, remove that line')
+    // Both are off in the gateway until a config says so: a site that updates
+    // keeps its own addresses. A new install says so here.
+    expect(scaffold.contents).toMatch(/^ {2}llmsTxt: true,$/m)
+    expect(scaffold.contents).toMatch(/^ {2}mcp: true,$/m)
+  })
+
+  it('the next scaffold’s matcher hands the proxy /llms.txt, /ask and /mcp', async () => {
+    const scaffold = await runInit(
+      { name: 'init', framework: 'next', format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    const source = /matcher: \['([^']+)'\]/.exec(scaffold.contents)?.[1]
+    expect(source).toBeDefined()
+    // eslint-disable-next-line security/detect-non-literal-regexp -- the scaffold's own fixed matcher
+    const matcher = new RegExp(`^${source}$`)
+    for (const path of ['/llms.txt', '/ask', '/mcp', '/products/pack', '/']) {
+      expect(matcher.test(path)).toBe(true)
+    }
+    for (const path of ['/api/thing', '/_next/static/chunk.js', '/favicon.ico']) {
+      expect(matcher.test(path)).toBe(false)
+    }
+  })
+
+  it('the shopify scaffold serves llms.txt under the app proxy', async () => {
+    const scaffold = await runInit(
+      { name: 'init', framework: 'shopify', format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    expect(scaffold.contents).toMatch(/^ {2}llmsTxt: true,$/m)
+    expect(scaffold.contents).not.toMatch(/^ {2}mcp:/m)
+    expect(scaffold.notes.join('\n')).toContain('`/apps/rebilder/llms.txt`')
   })
 
   it('the shopify scaffold has no ask line, as it has no pages line', async () => {
@@ -320,6 +363,136 @@ describe('init', () => {
     expect(fake.stdout()).toContain('gives every page a Markdown copy')
     // self-hosted serving, restated in the file the merchant is about to read.
     expect(fake.stdout()).toContain('SDK serves without a Rebilder account or subscription')
+  })
+})
+
+describe('init: an address the project already serves stays the project’s', () => {
+  const init = (framework: string | null, files: Record<string, string>) =>
+    runInit({ name: 'init', framework, format: 'pretty', out: null }, createFakeRuntime({ files }).runtime)
+
+  it.each([
+    ['next', 'public/llms.txt'],
+    ['next', 'app/llms.txt/route.ts'],
+    ['next', 'src/app/llms.txt/route.js'],
+    ['next', 'pages/llms.txt.tsx'],
+    ['node', 'public/llms.txt'],
+    ['remix', 'app/routes/llms[.]txt.ts'],
+    ['react-router', 'app/routes/llms[.]txt.tsx'],
+    ['sveltekit', 'static/llms.txt'],
+    ['sveltekit', 'src/routes/llms.txt/+server.ts'],
+    ['nuxt', 'server/routes/llms.txt.ts'],
+    ['nuxt', 'server/routes/llms.txt.get.ts'],
+    ['astro', 'src/pages/llms.txt.ts'],
+  ])('the %s scaffold leaves llmsTxt out when the project has %s', async (framework, file) => {
+    const scaffold = await init(framework, { [file]: '# Acme\n' })
+    // No live `llmsTxt` line: the gateway serves /llms.txt only when it is set.
+    expect(scaffold.contents).not.toMatch(/^\s*llmsTxt:/m)
+    // The file says why, where the line would have been, and how to add it.
+    expect(scaffold.contents).toContain('// No llmsTxt line: this project has its own llms.txt')
+    expect(scaffold.contents).toContain(`// (${file}), and it keeps serving.`)
+    expect(scaffold.contents).not.toContain('/llms.txt names')
+    const notes = scaffold.notes.join('\n')
+    expect(notes).toContain(`Your project has its own llms.txt (${file})`)
+    expect(notes).toContain('your file keeps serving')
+    expect(notes).toContain('add `llmsTxt: true`')
+    expect(notes).not.toContain('`llmsTxt: true` serves `/llms.txt`.')
+    // Everything else is as it was: answers and MCP are still wired in.
+    expect(scaffold.contents).toMatch(/^ {2}ask: createRebilderAsk\(\{ apiKey \}\),$/m)
+    expect(scaffold.contents).toMatch(/^ {2}mcp: true,$/m)
+    expect(notes).toContain('`mcp: true` forwards `/mcp`')
+  })
+
+  it.each([
+    ['next', 'app/mcp/route.ts', 'app/mcp/route.ts'],
+    ['next', 'app/[transport]/route.ts', 'app/[transport]/route.ts'],
+    ['next', 'src/app/mcp/page.tsx', 'src/app/mcp/page.tsx'],
+    ['sveltekit', 'src/routes/mcp/+server.ts', 'src/routes/mcp/+server.ts'],
+    ['sveltekit', 'src/routes/mcp/+page.svelte', 'src/routes/mcp/+page.svelte'],
+    ['nuxt', 'server/routes/mcp.post.ts', 'server/routes/mcp.post.ts'],
+    ['astro', 'src/pages/mcp.astro', 'src/pages/mcp.astro'],
+    ['react-router', 'app/routes/mcp.tsx', 'app/routes/mcp.tsx'],
+    [
+      'node',
+      'package.json',
+      '"@modelcontextprotocol/sdk" in package.json',
+      '{"dependencies":{"express":"5.0.0","@modelcontextprotocol/sdk":"1.0.0"}}',
+    ],
+    [
+      'hono',
+      'package.json',
+      '"@hono/mcp" in package.json',
+      '{"dependencies":{"hono":"4.0.0"},"devDependencies":{"@hono/mcp":"0.1.0"}}',
+    ],
+  ])('the %s scaffold leaves mcp out when the project has %s', async (framework, file, found, body = '') => {
+    const scaffold = await init(framework, { [file]: body })
+    expect(scaffold.contents).not.toMatch(/^\s*mcp:/m)
+    const byPackage = file === 'package.json'
+    expect(scaffold.contents).toContain(
+      byPackage
+        ? '// No mcp line: this project installs an MCP server package'
+        : '// No mcp line: this project has something of its own at /mcp',
+    )
+    expect(scaffold.contents).toContain(
+      byPackage ? `// (${found}), and /mcp stays yours.` : `// (${found}), and it keeps serving.`,
+    )
+    // Nothing in the file or the notes says /mcp answers for this site.
+    expect(scaffold.contents).not.toContain('/mcp does the same')
+    const notes = scaffold.notes.join('\n')
+    expect(notes).not.toContain('at `/mcp` for agents that connect over MCP')
+    expect(notes).toContain(
+      byPackage
+        ? `Your project installs an MCP server package (${found})`
+        : `Your project has something of its own at \`/mcp\` (${found})`,
+    )
+    expect(notes).toContain('add `mcp: true`')
+    // /llms.txt is still turned on, and now names the ask address alone.
+    expect(scaffold.contents).toMatch(/^ {2}llmsTxt: true,$/m)
+    expect(scaffold.contents).toContain('// /llms.txt names the address.')
+    expect(notes).toContain('your site answers questions at `/ask` from its own pages.')
+  })
+
+  it('leaves both out when the project has both, whichever way the framework was chosen', async () => {
+    const files = { 'next.config.ts': '', 'public/llms.txt': '# Acme\n', 'app/mcp/route.ts': '' }
+    for (const framework of [null, 'next', 'fetch']) {
+      const scaffold = await init(framework, files)
+      expect(scaffold.contents, String(framework)).not.toMatch(/^\s*(llmsTxt|mcp):/m)
+      expect(scaffold.contents).toMatch(/^ {2}ask: createRebilderAsk\(\{ apiKey \}\),$/m)
+      expect(scaffold.contents).toMatch(/^ {2}pages: true,$/m)
+      // The generated file is still a config that compiles: every line that
+      // stands in for a setting is a comment.
+      const config = scaffold.contents.slice(
+        scaffold.contents.indexOf('export const gatewayConfig'),
+        scaffold.contents.indexOf('  onEvent:'),
+      )
+      for (const line of config.split('\n').filter((entry) => /llmsTxt|mcp/i.test(entry))) {
+        expect(line.trimStart().startsWith('//'), line).toBe(true)
+      }
+    }
+  })
+
+  it('prints what it found, so a wrong guess is a line to add', async () => {
+    const fake = createFakeRuntime({
+      files: { 'next.config.ts': '', 'public/llms.txt': '# Acme\n' },
+      env: UTF8,
+    })
+    await runCli(['init'], fake.runtime)
+    expect(fake.stdout()).toContain('Your project has its own llms.txt (public/llms.txt)')
+  })
+
+  it('writes both lines for a project with neither, as before', async () => {
+    const empty = createFakeRuntime({ files: { 'next.config.ts': '', 'public/robots.txt': '' } })
+    expect(await detectOwnAddresses(empty.runtime)).toEqual({ llmsTxt: null, mcp: null })
+    const scaffold = await init('next', { 'public/robots.txt': '', 'app/page.tsx': '' })
+    expect(scaffold.contents).toMatch(/^ {2}llmsTxt: true,$/m)
+    expect(scaffold.contents).toMatch(/^ {2}mcp: true,$/m)
+    expect(scaffold.contents).toContain('/llms.txt names both.')
+  })
+
+  it('the shopify scaffold keeps its llms.txt line: the app proxy serves its own subpath', async () => {
+    const scaffold = await init('shopify', { 'public/llms.txt': '# App\n', 'app/mcp/route.ts': '' })
+    expect(scaffold.contents).toMatch(/^ {2}llmsTxt: true,$/m)
+    expect(scaffold.notes.join('\n')).toContain('`/apps/rebilder/llms.txt`')
+    expect(scaffold.notes.join('\n')).not.toContain('Your project has')
   })
 })
 
@@ -352,11 +525,12 @@ describe('init: pages', () => {
     // The gateway's own matcher: the configured askPath, any letter case, a
     // trailing slash, and nothing at all without a live `ask` hook.
     expect(scaffold.contents).toContain(
-      "// import { handleRequest, isAskRoute, negotiationHeaders } from '@rebilder/gateway/fetch'",
+      "// import { handleRequest, isAskRoute, isMcpRoute, negotiationHeaders } from '@rebilder/gateway/fetch'",
     )
     expect(scaffold.contents).toContain(
-      "//   if (!page && !isAskRoute(gatewayConfig, event.method, url)) return",
+      '//     isAskRoute(gatewayConfig, event.method, url) || isMcpRoute(gatewayConfig, event.method, url)',
     )
+    expect(scaffold.contents).toContain('//   if (!page && !taken) return')
     expect(scaffold.contents).not.toContain("url.pathname === '/ask'")
   })
 

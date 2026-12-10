@@ -10,6 +10,8 @@
 
 import type { AgentKeyRegistry, DetectionResult } from '@rebilder/agent-detect'
 import type { AccessPolicySource } from './access'
+import type { SiteAgentAddresses } from './discovery'
+import type { LlmsTxtSection } from './llms-txt'
 import type {
   CompatibilityProfile,
   CatalogItemSource,
@@ -269,15 +271,25 @@ export interface GatewayConfig {
    * body already read: a hook there answers every `POST` itself.
    *
    * The third argument names the ask path in use (`askPath`, or `'/ask'`), so
-   * a hook can say where it answers. A hook may ignore it. The hook
-   * `createRebilderAsk` returns also gets Rebilder's request to confirm the
-   * connection at `/ask` when `askPath` names another address.
+   * a hook can say where it answers, whether the gateway wants the page
+   * saying how to ask for a `GET` with no question (`askPage`), and the
+   * addresses the gateway names for the site (`addresses`), so a hook that
+   * writes that page names the same ones. A hook may ignore all three. The
+   * hook `createRebilderAsk` returns also gets Rebilder's request to confirm
+   * the connection at `/ask` when `askPath` names another address.
+   *
+   * With `createRebilderAsk`, a `GET` to the ask path with no question gets a
+   * short markdown page saying how to ask (`askPage`).
    *
    * Like `protocols`, this is a hook rather than a package dependency so
    * `@rebilder/gateway` stays zero-external-dep and independent of any ask
    * engine implementation.
    */
-  ask?: (req: Request, query: string, context?: { askPath: string }) => Promise<Response | null>
+  ask?: (
+    req: Request,
+    query: string,
+    context?: { askPath: string; askPage?: boolean; addresses?: SiteAgentAddresses },
+  ) => Promise<Response | null>
   /**
    * Path served by `config.ask` and advertised via
    * `Link: <askPath>; rel="service-desc"; type="application/json"` on
@@ -287,20 +299,96 @@ export interface GatewayConfig {
    */
   askPath?: string
   /**
-   * When `true` and an ask endpoint is advertised (`config.ask` or
-   * `config.askPath`), every markdown copy carries one line saying the
-   * site answers questions, with the address to send one to:
+   * Answer a `GET` to the ask path with no question with a short markdown
+   * page: what the address does, how to ask, one example, and the MCP address
+   * when one is named (`mcp`). An agent that finds the address and opens it
+   * learns how to use it instead of getting an error.
+   *
+   * On by default when `ask` is the hook `createRebilderAsk` returns (unless
+   * its own `askPage` option is `false`). `true` turns it on for a hook of
+   * your own that answers from your pages and names its sources. `false`
+   * turns it off: the connector then answers such a request with `400`
+   * `missing_query`, as it did before the page existed, and a hook of your
+   * own gets the empty question.
+   */
+  askPage?: boolean
+  /**
+   * One line in every markdown copy saying the site answers questions, with
+   * the address to send one to:
    *
    * `This site answers questions directly. Ask at
-   * https://example.com/ask?q=your+question instead of reading more pages.`
+   * https://example.com/ask?q=your+question for an answer from its own pages.`
    *
    * It sits after the title and its summary, where a reader that keeps only
    * the start of a page still sees it. The `Link` header already advertises
    * the endpoint, but a model reading through a fetch tool is handed the body
-   * and never sees a header. Default `false`: the copy stays byte-for-byte
-   * unchanged.
+   * and never sees a header.
+   *
+   * On by default when `ask` is the hook `createRebilderAsk` returns, which
+   * answers from your pages as the line says. `true` turns it on for a hook
+   * of your own that answers from your pages, or for an `askPath` a route of
+   * your own serves. `false` leaves the copy without it. Only the markdown
+   * copy changes: the HTML your site serves to people is untouched.
    */
   askInvitation?: boolean
+  /**
+   * Serve `/llms.txt`: the site's name, a `## Ask this site` section with the
+   * ask address, the MCP address and, where it works on this site, how to get
+   * a page as markdown, then the Products, Pages and Policies your `catalog`,
+   * `collection` and `policies` sources list, then your own sections. HTML
+   * responses the gateway passes on also get
+   * `Link: <…/llms.txt>; rel="describedby"; type="text/plain"`.
+   *
+   * Off unless set: `true` or an object turns it on. Where the adapter sees
+   * your site's own answer first (the fetch middleware and the edge handler),
+   * a `/llms.txt` your site serves still wins: a `2xx` that is not HTML. For
+   * any other answer (a `404`, an error, a redirect, or the HTML page a
+   * catch-all route sends for every address) the gateway serves its file.
+   * With the Next proxy and the Node middleware the gateway answers
+   * `/llms.txt` before your routes do.
+   */
+  llmsTxt?: boolean | GatewayLlmsTxt
+  /**
+   * Forward `/mcp` to Rebilder's MCP server for this site, whose
+   * `ask_business` tool answers from the same pages as `/ask`, and name the
+   * address in llms.txt and on the page `GET /ask` returns. Needs `ask` to be
+   * the connector `createRebilderAsk` returns, with a key.
+   *
+   * Off unless set: `true` turns it on (as does `createRebilderAsk({ mcp: true })`
+   * with this unset), and `false` turns it off either way. A `POST` is
+   * forwarded, a `GET` or `DELETE` gets `405` with `Allow: POST`, and any
+   * other method at `/mcp` goes on to your site. Set `true`
+   * also when your own `protocols` handler or route serves `/mcp`, so the
+   * address is named.
+   */
+  mcp?: boolean
+  /**
+   * The path the gateway's addresses sit under on your public site, when a
+   * proxy serves them there: `/apps/rebilder` behind a Shopify app proxy. It
+   * goes in front of every address the gateway names (the ask address in the
+   * `Link` header and the invitation line, `/mcp` and `/llms.txt`) and does
+   * not change how requests are matched. Unset: the addresses sit at the
+   * root. The Shopify adapter sets it from the path Shopify signs.
+   */
+  mountPath?: string
+  /**
+   * The address your customers use, such as `https://www.example.com`, when
+   * requests reach the gateway under another one: a Shopify shop's own
+   * domain, where the app proxy names the shop by its `.myshopify.com` host,
+   * or your site behind a CDN that hands your server a platform's host. An
+   * `https` address here is the one every address the gateway gives agents is
+   * built on (llms.txt and the pages it lists, the ask page, the invitation
+   * line, `/mcp`, the `describedby` link), ahead of the host a request names.
+   * Setting it also means a client cannot choose the host these addresses
+   * name by writing its own `Host` header. A value that is not an `https`
+   * address is ignored. Unset: the origin of the request, as your host hands
+   * it to the gateway. `pages.origin` is where pages are read from and is
+   * never given to agents.
+   *
+   * Only those addresses change. Requests are matched, pages are read and
+   * events are recorded as they are without it.
+   */
+  publicOrigin?: string
   /**
    * A short block about the whole site, added to every markdown copy. An
    * assistant usually reads one page and leaves, so this is how a single read
@@ -353,11 +441,29 @@ export interface GatewayConfig {
   pages?: boolean | GatewayPages
 }
 
+/** What `config.llmsTxt` puts in `/llms.txt`. Every field is optional. */
+export interface GatewayLlmsTxt {
+  /** The H1. Default: the site's host name. Injected verbatim. */
+  siteName?: string
+  /** One line about the site, rendered as a blockquote under the name. */
+  description?: string
+  /** Your own sections, after the automatic ones, in order. Empty sections are left out. */
+  sections?: LlmsTxtSection[]
+  /**
+   * Whether a page's own address answers `Accept: text/markdown` with its
+   * markdown copy, so the `## Ask this site` section says how to get one
+   * (and, with `markdownUrls`, that `.md` works too). Default: when `pages`
+   * is on. Set `true` when your `sources` answer for every page without it.
+   */
+  pagesAsMarkdown?: boolean
+}
+
 /** How `config.pages` reads and keeps your pages. Every field is optional. */
 export interface GatewayPages {
   /**
    * Your site's own address, such as `https://www.example.com`. Pages are read
-   * from here.
+   * from here. It is never an address the gateway gives agents: those are
+   * built on `publicOrigin`, else on the request's origin.
    *
    * You can leave it out on Vercel (for the domain Vercel names as the
    * project's own), with the fetch middleware and the edge handler, with

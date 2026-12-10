@@ -149,6 +149,8 @@ export interface BuildEventArgs {
   source?: ResponseSourceV0
   /** Did a configured source resolve for this URL (events v0.2)? */
   coverage?: ResponseCoverageV0
+  /** The HTTP status served, when the gateway itself served it (events v0.9). */
+  status?: number
   /**
    * Protocol-path intent read off the adapter's response headers (events
    * v0.4 intent channel): tool, scrubbed query, result count. Merged OVER the
@@ -203,6 +205,7 @@ export function buildEvent(args: BuildEventArgs): RebilderEventV0 {
       render_ms: args.renderMs,
       ...(args.source !== undefined ? { source: args.source } : {}),
       ...(args.coverage !== undefined ? { coverage: args.coverage } : {}),
+      ...(args.status !== undefined ? { status: args.status } : {}),
     },
   }
 }

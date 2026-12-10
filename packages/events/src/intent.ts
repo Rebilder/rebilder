@@ -184,6 +184,8 @@ export function buildProtocolIntentSignals(args: {
     'mcp.search_catalog': 'catalog.search',
     'mcp.get_product': 'product.read',
     'mcp.get_policies': 'policy.read',
+    'mcp.check_availability': 'availability.read',
+    'mcp.book_appointment': 'booking.create',
     'ucp.catalog': 'catalog.search',
     'acp.feed': 'catalog.search',
     'ucp.checkout': 'checkout.create',

@@ -16,6 +16,7 @@
 export type {
   GatewayConfig,
   GatewayDecision,
+  GatewayLlmsTxt,
   GatewayNotFound,
   GatewayOpening,
   GatewayPages,
@@ -69,6 +70,18 @@ export {
 // your page head, a markdown sitemap, and the markdown 404 body. The `.md` URLs
 // and frontmatter are config options (`markdownUrls`, `frontmatter`).
 export { markdownAlternate } from './core/negotiation'
+// How an agent reaches the site directly: the `<link rel="describedby">` that
+// names llms.txt, and the ask address with a line an owner may choose to show.
+export {
+  askThisSite,
+  llmsTxtLink,
+  LLMS_TXT_TYPE,
+  type AskThisSite,
+  type SiteAgentAddresses,
+} from './core/discovery'
+// A business's hours and services as schema.org structured data, for the page
+// head: the blocks, and one block as the text of its script element.
+export { businessJsonLd, jsonLdScript, type BusinessJsonLdSource } from './core/structured-data'
 export { OPENING_MAX_BYTES, renderOpening } from './core/opening'
 export { generateSitemapMd, type SitemapMdOptions } from './core/sitemap-md'
 export { markdownNotFoundResponse } from './core/not-found'
