@@ -787,7 +787,9 @@ describe('the invitation in the markdown copy', () => {
 
   it('is there by default once the connector has a key, and gone when the owner turns it off', async () => {
     const on = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), liveSite({ sources }))
-    expect(await on?.text()).toContain(EXPECTED_INVITATION)
+    const invited = await on?.text()
+    expect(invited).toContain(EXPECTED_INVITATION)
+    expect(invited).toContain('[What do you offer?](https://store.example.com/ask?q=What+do+you+offer%3F&format=md)')
     const off = await handleRequest(
       makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS),
       liveSite({ sources, askInvitation: false }),
@@ -828,7 +830,9 @@ describe('the invitation in the markdown copy', () => {
         ...config,
         askInvitation: true,
       })
-      expect(await on?.text()).toContain(EXPECTED_INVITATION)
+      const copy = await on?.text()
+      expect(copy).toContain(EXPECTED_INVITATION)
+      expect(copy).not.toContain('&format=md')
     }
   })
 
@@ -913,7 +917,8 @@ describe('GET /ask without a question', () => {
     const { events, onEvent } = collect()
     const res = await handleRequest(makeRequest('/ask', PLAIN_AGENT), liveSite({ onEvent }, fetch))
     expect(res?.status).toBe(200)
-    expect(res?.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    // The agent did not name text/markdown, so the page is labelled text/plain.
+    expect(res?.headers.get('content-type')).toBe('text/plain; charset=utf-8')
     expect(res?.headers.get('cache-control')).toBe('no-store')
     expect(await res?.text()).toBe(EXPECTED_ASK_PAGE)
     expect(calls).toHaveLength(0)

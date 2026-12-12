@@ -1,0 +1,182 @@
+import type { ActionSource } from '@rebilder/render-md'
+import { MAX_HTML_CHARS, parsePage, type PageElement, type PageNode } from './html'
+
+/**
+ * Preserve a few destinations that a visitor sees in the site's navigation.
+ * Match both the visible label and the entire public path. An action is only
+ * a link to a page. Never turn a form, a command URL or JS into an action.
+ */
+const labels = {
+  book: /^(?:book|schedule|reserve)(?: now| online)?$|^(?:book|schedule|reserve) (?:a |an |your )?(?:call|demo|visit|room|table|tour|service|appointment|consultation)$|^(?:reservations?|check availability|view (?:open times|availability)|find a time)$/i,
+  quote:
+    /^(?:get|request|ask for) (?:a |an |your )?(?:free |custom )?(?:quote|estimate|proposal)$|^(?:quote|estimate|proposal|custom orders|special requests)$/i,
+  contact:
+    /^(?:contact(?: us| sales| the team)?|talk to (?:us|sales|our team)|get in touch|enquire|inquire)$/i,
+  browse:
+    /^(?:shop(?: now| all)|(?:view |view our |see |see our )(?:pricing|prices|plans|rates|menu|rooms|services|products|catalog))$/i,
+}
+
+const paths = {
+  book: /^(?:book(?:ing|ings|-(?:now|online|a-call|a-demo|a-room|a-table|a-visit|a-tour|a-consultation|an-appointment))?|schedule(?:-a-(?:call|demo|visit))?|appointments?|reserve|reservations?|availability|check-availability|consultation|demo)$/,
+  quote:
+    /^(?:(?:request-a-|get-a-|get-an-|request-an-)?(?:quote|estimate|proposal)|special-requests|custom-orders|contact|contact-us|rfq)$/,
+  contact: /^(?:contact(?:-us|-sales)?|talk-to-sales|get-in-touch|enquire|inquire)$/,
+  browse:
+    /^(?:shop|shop-all|pricing|prices|plans|rates|menu|rooms|services|products|catalog|collections\/all)$/,
+}
+
+type Kind = keyof typeof labels
+const kinds = Object.keys(labels) as Kind[]
+
+/** Only links back to this origin, with no state or credentials. */
+export function publicPageAction(text: string, href: string, base: URL): ActionSource | null {
+  if (!href || href.length > 500 || text.length > 80) return null
+  const label = text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/ *[→↗›»]$/, '')
+    .trim()
+  if (!label || !/^[a-z ]+$/i.test(label)) return null
+  const raw = href.trim()
+  if (!raw || /[?#%\\\s@]/.test(raw) || raw.startsWith('//') || raw.includes('..')) return null
+  let target: URL
+  try {
+    target = new URL(raw, base)
+  } catch {
+    return null
+  }
+  if (
+    target.protocol !== 'https:' ||
+    target.origin !== base.origin ||
+    target.username ||
+    target.password ||
+    target.search ||
+    target.hash ||
+    target.pathname.replace(/\/$/, '') === base.pathname.replace(/\/$/, '') ||
+    target.pathname.includes('//')
+  )
+    return null
+  const path = target.pathname
+    .toLowerCase()
+    .slice(1)
+    .replace(/\/$/, '')
+    .replace(/^pages\//, '')
+  const kind = kinds.find((key) => labels[key].test(label) && paths[key].test(path))
+  if (!kind) return null
+  return { label, url: target.href, kind: kind === 'browse' ? 'other' : kind }
+}
+
+function collector(base: URL) {
+  const links: ActionSource[] = []
+  const seen = new Set<string>()
+  return {
+    links,
+    add(text: string, href: string) {
+      if (links.length === 4) return
+      const link = publicPageAction(text, href, base)
+      if (!link) return
+      const key = link.url.replace(/\/$/, '')
+      if (seen.has(key)) return
+      seen.add(key)
+      links.push(link)
+    },
+  }
+}
+
+function excluded({ name, attrs }: PageElement) {
+  return (
+    name === 'article' ||
+    name === 'blockquote' ||
+    name === 'pre' ||
+    name === 'code' ||
+    name === 'form' ||
+    attrs['hidden'] !== undefined ||
+    attrs['skip-action'] !== undefined ||
+    attrs['display'] === 'none' ||
+    attrs['aria-hidden']?.trim().toLowerCase() === 'true' ||
+    attrs['data-rebilder-skip'] !== undefined ||
+    attrs['data-nosnippet'] !== undefined
+  )
+}
+
+function visibleLabel(nodes: PageNode[]): string {
+  let out = ''
+  function append(children: PageNode[]) {
+    for (const child of children) {
+      if (out.length > 80) return
+      if (typeof child === 'string') out += child.slice(0, 81)
+      else if (!excluded(child)) append(child.children)
+    }
+  }
+  append(nodes)
+  return out
+}
+
+export function navigationActions(root: PageElement, base: URL): ActionSource[] {
+  const found = collector(base)
+  function walk(element: PageElement, inNav: boolean) {
+    if (excluded(element) || found.links.length === 4) return
+    const { name, attrs } = element
+    const role = attrs['role']?.trim().toLowerCase()
+    if (name === 'a') {
+      if (inNav && attrs['href']) {
+        found.add(visibleLabel(element.children), attrs['href'])
+      }
+      return
+    }
+    const nav =
+      inNav ||
+      name === 'header' ||
+      name === 'nav' ||
+      name === 'footer' ||
+      role === 'navigation' ||
+      role === 'banner' ||
+      role === 'contentinfo'
+    for (const child of element.children) {
+      if (typeof child !== 'string') walk(child, nav)
+    }
+  }
+  walk(root, false)
+  return found.links
+}
+
+/** Recover the gateway's own Actions section when indexing a served copy. */
+function markdownActions(body: string, base: URL): ActionSource[] {
+  const found = collector(base)
+  let section = false
+  for (const line of body.slice(0, 64_000).split(/\r?\n/)) {
+    // Only the front of a generated document. Ignore examples in prose and code.
+    if (line.startsWith('```') || line.startsWith('~~~')) break
+    if (line === '## Actions' && !section) {
+      section = true
+      continue
+    }
+    if (!section || !line) continue
+    if (!line.startsWith('- [') || line.length > 600) break
+    const close = line.indexOf('](')
+    if (close < 4 || !line.endsWith(')')) continue
+    found.add(line.slice(3, close), line.slice(close + 2, -1))
+    if (found.links.length === 4) break
+  }
+  return found.links
+}
+
+/**
+ * Same-origin review links for a page index. No network I/O or submission.
+ * Accept the page’s public HTML or a Markdown copy made by the gateway.
+ */
+export function publicPageActions(
+  body: string,
+  pageUrl: string | URL,
+  format: 'html' | 'markdown' = 'html',
+): ActionSource[] {
+  try {
+    if (body.length > MAX_HTML_CHARS) return []
+    const base = new URL(pageUrl)
+    if (format === 'markdown') return markdownActions(body, base)
+    const page = parsePage(body)
+    return page ? navigationActions(page.root, base) : []
+  } catch {
+    return []
+  }
+}

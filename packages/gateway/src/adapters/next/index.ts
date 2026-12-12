@@ -45,6 +45,7 @@ import { jsonErrorResponse, stripPathPrefix } from '../../core/http'
 import { composeLlmsTxt, type LlmsTxtOptions } from '../../core/llms-txt'
 import { markdownAlternate, withNegotiationHeaders } from '../../core/negotiation'
 import { markdownResponse, resolveMarkdownWithSource } from '../../core/render'
+import { labelMarkdownFor, PLAIN_TEXT_CONTENT_TYPE } from '../../core/media-type'
 import { generateSitemapMd, type SitemapMdOptions } from '../../core/sitemap-md'
 import { applyVerification, verifyProtocolRequest } from '../../core/verification'
 import type { GatewayConfig } from '../../core/types'
@@ -221,15 +222,23 @@ export function createGatewayRouteHandler(
     }
     const userAgent = req.headers.get('user-agent')
     const readerRead = ownRequestMark(userAgent).siteIndex
-    return markdownResponse(
-      withOpening(
-        withAskInvitation(resolution.markdown, readerRead ? undefined : askInvitation(config, url)),
-        openingFor(config, url, userAgent, isHomePageRead(req)),
+    // Labelled text/markdown only for a reader that names it, as
+    // `handleRequest` labels its copies (core/media-type.ts).
+    return labelMarkdownFor(
+      req.headers.get('accept'),
+      markdownResponse(
+        withOpening(
+          withAskInvitation(
+            resolution.markdown,
+            readerRead ? undefined : askInvitation(config, url),
+          ),
+          openingFor(config, url, userAgent, isHomePageRead(req)),
+        ),
+        undefined,
+        resolution.profile,
+        // The reader's copy differs by User-Agent, so no shared cache may keep it.
+        readerRead ? { privateNoStore: true } : undefined,
       ),
-      undefined,
-      resolution.profile,
-      // The reader's copy differs by User-Agent, so no shared cache may keep it.
-      readerRead ? { privateNoStore: true } : undefined,
     )
   }
 }
@@ -307,8 +316,10 @@ function llmsTxtRouteResponse(body: string): Response {
 
 /**
  * Build a GET route handler serving `/sitemap.md` (see core/sitemap-md.ts):
- * the site's pages as markdown links, `text/markdown; charset=utf-8`, with the
- * same cache headers as llms.txt.
+ * the site's pages as markdown links, sent as `text/plain; charset=utf-8`
+ * with the same cache headers as llms.txt. One response serves every reader,
+ * so it carries the label every reader takes: ChatGPT refuses `text/markdown`
+ * (see core/media-type.ts).
  *
  * ```ts
  * // app/sitemap.md/route.ts
@@ -329,7 +340,7 @@ export function createSitemapMdRouteHandler(
     return new Response(body, {
       status: 200,
       headers: {
-        'content-type': 'text/markdown; charset=utf-8',
+        'content-type': PLAIN_TEXT_CONTENT_TYPE,
         'cache-control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
       },
     })

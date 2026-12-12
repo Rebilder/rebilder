@@ -2,6 +2,15 @@
 
 Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dates are the day each version reached npm.
 
+## 0.12.0 (2026-12-12)
+
+- Page copies made with `pages: true` can keep up to four same-origin links to book, request a quote, get in touch or browse. The visible words and the destination must match. A link opens a page and never submits a request. Use `publicPageActions` to read these links from HTML or a gateway Markdown copy, and `publicPageAction` to check a single label and URL.
+- `createRebilderAsk` recognizes `?format=md` and `?format=json` when a reader cannot set an Accept header. The invitation in a page copy includes a link to a working example question. Custom hooks keep their own format choices.
+
+- Added `opening.placement: 'after-summary'` to put a short action ahead of the first section even in a short copy. Existing placements stay the same by default.
+
+- Changed: a markdown copy is sent as `text/plain; charset=utf-8` unless the request's `Accept` names `text/markdown`. This helps readers that only accept plain text. The body, `ETag`, `Vary: Accept` and `X-Rebilder-Path: markdown` are unchanged, and a request that names `text/markdown` still gets that label. The rule covers every markdown copy the gateway answers with: page copies, `.md` addresses, the markdown 404, the ask page (also from `createRebilderAsk` mounted as a route of its own) and `createGatewayRouteHandler`. `createSitemapMdRouteHandler` sends `/sitemap.md` as `text/plain; charset=utf-8` to every reader, as `/llms.txt` is sent, because one cached response serves them all. `markdownContentType(accept)` returns the type for a request, `labelMarkdownFor(accept, response)` relabels a response, and `isMarkdownCopy(response)` says whether a response is a markdown copy under either label. All three are exported from `@rebilder/gateway`, with `MARKDOWN_CONTENT_TYPE` and `PLAIN_TEXT_CONTENT_TYPE`. `diagnose` counts a copy under either label.
+
 ## 0.11.0 (2026-12-10)
 
 - `businessJsonLd({ name, url, hours, services })` returns your opening hours and services as schema.org blocks for your page head: one `LocalBusiness` with the hours, then one `Service` for each service, from the same hours and service documents your sources return. `jsonLdScript(block)` gives a block as the text of a `<script type="application/ld+json">` element, with `<`, `>`, `&` and the two Unicode line separators written as escapes. Both are exported from `@rebilder/gateway`. Only what you pass is printed, and the gateway never adds it to your HTML.

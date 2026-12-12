@@ -27,6 +27,7 @@ import {
   resolveAskPath,
 } from '../core/ask'
 import { howToAskPage, howToAskResponse, type SiteAgentAddresses } from '../core/discovery'
+import { labelMarkdownFor } from '../core/media-type'
 import { GATEWAY_VERSION } from '../version'
 
 /** Options for `createRebilderAsk`. */
@@ -550,7 +551,13 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
       ...requesterHeaders(req),
     }
 
-    const reply = await exchange('/v1/ask', headers, JSON.stringify({ query }), async (res) => {
+    // A URL shared in chat may explicitly ask for a readable copy even
+    // when the reader only sends Accept: text/html. Pass a format, never
+    // the URL, arbitrary query parameters or a browser's request body.
+    const requested = new URL(req.url).searchParams.get('format')?.trim().toLowerCase()
+    const format = requested === 'markdown' || requested === 'md' ? 'md'
+      : requested === 'json' ? 'json' : undefined
+    const reply = await exchange('/v1/ask', headers, JSON.stringify({ query, format }), async (res) => {
       if (res.status === 200 || res.status === 400) {
         const text = await readCapped(res)
         if (text === null) return unavailable()
@@ -684,7 +691,11 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
         // way there is one page: the same function writes it, from the
         // gateway's addresses whenever the gateway handed them over.
         if (req.method === 'GET' && (context?.askPage ?? pageByDefault)) {
-          return howToAskResponse(howToAskPage(askPageAddresses(req, context)))
+          // Labelled as the gateway labels it, for a hook mounted as a route.
+          return labelMarkdownFor(
+            req.headers.get('accept'),
+            howToAskResponse(howToAskPage(askPageAddresses(req, context))),
+          )
         }
         // A posted question longer than the gateway reads arrives as no
         // question at all; say what is wrong with it.

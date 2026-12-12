@@ -491,6 +491,12 @@ const ALL_READ_ATTRIBUTES: ReadonlySet<string> = new Set([
   ...KEPT_ATTRIBUTES,
   ...LAYOUT_ATTRIBUTES,
   ...HEAD_ATTRIBUTES,
+  'inert',
+  'aria-disabled',
+  'download',
+  'onclick',
+  'data-method',
+  'data-turbo-method',
 ])
 
 function collapse(text: string): string {
@@ -713,6 +719,9 @@ export function parsePage(html: string): ParsedPage | null {
       }
       continue
     }
+    // Relative links would resolve against the document's <base>, not the
+    // address we fetched. Leave the optional action list empty in that case.
+    if (name === 'base' && attrs['href'] !== undefined) page.root.attrs['skip-action'] = ''
     if (DROPPED_VOID.has(name)) continue
 
     nodes += 1
@@ -720,6 +729,13 @@ export function parsePage(html: string): ParsedPage | null {
     const kept: Record<string, string> = {}
     for (const key of Object.keys(attrs)) {
       if (KEPT_ATTRIBUTES.has(key)) kept[key] = attrs[key] as string
+    }
+    // Keep only a marker. In particular, never retain event-handler code.
+    if (attrs['inert'] !== undefined || attrs['aria-disabled']?.trim().toLowerCase() === 'true' ||
+        (name === 'a' && (attrs['download'] !== undefined || attrs['onclick'] !== undefined ||
+          attrs['data-method'] !== undefined || attrs['data-turbo-method'] !== undefined ||
+          /(?:^|\s)(?:nofollow|ugc|sponsored)(?:\s|$)/i.test(attrs['rel'] ?? '')))) {
+      kept['skip-action'] = ''
     }
     const display = displayOf(attrs['class'], attrs['style'])
     if (display !== undefined) kept['display'] = display

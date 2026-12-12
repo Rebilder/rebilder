@@ -213,14 +213,17 @@ export function markdownAddress(address: string): string {
  * sits mid-sentence so no closing full stop can be read as part of it.
  *
  * THE INVITATION TEXT. Other implementations (the WordPress plugin) port it
- * word for word; change it here and port the change.
+ * word for word. The managed connector also supports an explicit text
+ * response, so that a reader can open an example without inventing a URL.
  */
 export function askInvitation(config: GatewayConfig, pageUrl: URL): string | undefined {
   if (!carriesAskInvitation(config)) return undefined
   const path = advertisedAskPath(config)
   if (path === undefined) return undefined
   const address = markdownAddress(`${discoveryOrigin(config, pageUrl)}${path}`)
-  return `This site answers questions directly. Ask at ${address}?q=your+question for an answer from its own pages.`
+  const invitation = `This site answers questions directly. Ask at ${address}?q=your+question for an answer from its own pages.`
+  if (!isConnectorAsk(configuredAsk(config))) return invitation
+  return `${invitation}\n[What do you offer?](${address}?q=What+do+you+offer%3F&format=md)`
 }
 
 /**
@@ -231,6 +234,11 @@ export function askInvitation(config: GatewayConfig, pageUrl: URL): string | und
  */
 export function withAskInvitation(markdown: string, invitation: string | undefined): string {
   if (invitation === undefined) return markdown
+  return insertAfterSummary(markdown, invitation)
+}
+
+/** Preserve the frontmatter, title and introductory quote when adding a short block. */
+export function insertAfterSummary(markdown: string, block: string): string {
   const lines = markdown.split('\n')
   let at = 0
   if (lines[0] === '---') {
@@ -251,7 +259,7 @@ export function withAskInvitation(markdown: string, invitation: string | undefin
   }
   const head = lines.slice(0, at).join('\n').replace(/\n+$/, '')
   const rest = lines.slice(at).join('\n')
-  return [head, invitation, rest].filter((part) => part !== '').join('\n\n')
+  return [head, block, rest].filter((part) => part !== '').join('\n\n')
 }
 
 /**

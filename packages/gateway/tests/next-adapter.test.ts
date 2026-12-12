@@ -203,8 +203,16 @@ describe('createGatewayRouteHandler', () => {
     const handler = createGatewayRouteHandler(config())
     const res = await handler(makeRequest(PDP_PATH, BROWSER_CHROME_HEADERS))
     expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    // Labelled text/plain: the browser's Accept does not name text/markdown.
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8')
     expect(res.headers.get('x-rebilder-path')).toBe('markdown')
+    expect(await res.text()).toContain('$89.00')
+  })
+
+  it('labels the copy text/markdown for a reader that names it', async () => {
+    const handler = createGatewayRouteHandler(config())
+    const res = await handler(makeRequest(PDP_PATH, { accept: 'text/markdown' }))
+    expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
     expect(await res.text()).toContain('$89.00')
   })
 

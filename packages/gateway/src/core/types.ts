@@ -395,9 +395,10 @@ export interface GatewayConfig {
    * of any page still carries what the business is, the answers customers ask
    * for most and how it compares.
    *
-   * The page's own facts always come first. On a copy of up to 4,096 bytes the
+   * By default the page's own facts come first. On a copy of up to 4,096 bytes the
    * block goes at the end. On a longer copy it goes before the first section,
-   * so a reader that keeps only the start of a page still sees it.
+   * so a reader that keeps only the start of a page still sees it. Set
+   * `placement: 'after-summary'` on a block to lead with a short action.
    *
    * Pass the block, or a function of the page URL that returns it (return
    * `undefined` to leave a page as it is). The function is pure and
@@ -552,6 +553,8 @@ export interface OpeningGroup {
 
 /** The opening block a site adds to every markdown copy. See `config.opening`. */
 export interface GatewayOpening {
+  /** Put a short action before the facts, even on a short page. Default is automatic. */
+  placement?: 'after-summary'
   /** The block's heading, such as `Acme at a glance`. */
   heading: string
   /** One or two sentences: what the business is. */

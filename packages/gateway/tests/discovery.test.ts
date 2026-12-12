@@ -118,7 +118,10 @@ describe('markdownUrls', () => {
       { 'user-agent': 'curl/8.7.1' },
     ]) {
       const res = await handleRequest(makeRequest(`${DOC_PATH}.md`, headers), cfg)
-      expect(res?.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+      // None of them named text/markdown, so the copy is labelled text/plain:
+      // a browser shows it instead of downloading it.
+      expect(res?.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+      expect(res?.headers.get('x-rebilder-path')).toBe('markdown')
       expect(res?.headers.get('link')).toBe(`<${STORE_ORIGIN}${DOC_PATH}>; rel="canonical"`)
     }
   })
@@ -194,7 +197,8 @@ describe('markdownUrls', () => {
   it('works through the Next.js proxy', async () => {
     const proxy = createGatewayProxy(config({ markdownUrls: true }), htmlPage())
     const res = await proxy(browser(`${DOC_PATH}.md`))
-    expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(res.headers.get('x-rebilder-path')).toBe('markdown')
   })
 })
 
@@ -578,11 +582,12 @@ describe('generateSitemapMd', () => {
     expect(txt.endsWith(`- [Returns policy](${policies[1]!.url})\n`)).toBe(true)
   })
 
-  it('serves as text/markdown from the Next.js route handler', async () => {
+  it('serves as text/plain from the Next.js route handler, as llms.txt is', async () => {
+    // One cached response serves every reader, and ChatGPT refuses text/markdown.
     const GET = createSitemapMdRouteHandler(enumerating(), { baseUrl: `${STORE_ORIGIN}/` })
     const res = await GET(new Request(`${STORE_ORIGIN}/sitemap.md`))
     expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8')
     expect(res.headers.get('cache-control')).toContain('s-maxage=3600')
     expect(await res.text()).toMatch(/^# Sitemap\n\n## Products\n/)
   })

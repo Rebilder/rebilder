@@ -10,6 +10,7 @@
  * It is the site's own text, placed by the gateway. The gateway writes none of
  * it and drops what does not fit, so it can never grow past its ceiling.
  */
+import { insertAfterSummary, withAskInvitation } from './ask'
 import { ownRequestMark } from './events'
 import type { GatewayConfig, GatewayOpening, OpeningLine } from './types'
 
@@ -222,17 +223,21 @@ export function renderOpening(opening: GatewayOpening, page: URL): string | unde
   return best
 }
 
+type OpeningBlock = string | { afterSummary: string }
+
 /**
  * The opening block `config.opening` adds to the copy of `page`, or
  * `undefined` when the option is unset or yields nothing. A function that
  * throws counts as no block: the page is served as it was.
  */
-export function openingBlock(config: GatewayConfig, page: URL): string | undefined {
+export function openingBlock(config: GatewayConfig, page: URL): OpeningBlock | undefined {
   const option = config.opening
   if (option === undefined) return undefined
   try {
     const opening = typeof option === 'function' ? option(page) : option
-    return opening === undefined || opening === null ? undefined : renderOpening(opening, page)
+    if (!opening) return undefined
+    const block = renderOpening(opening, page)
+    return block && opening.placement === 'after-summary' ? { afterSummary: block } : block
   } catch {
     return undefined
   }
@@ -263,7 +268,7 @@ export function openingFor(
   page: URL,
   userAgent: string | null,
   homePageRead = false,
-): string | undefined {
+): OpeningBlock | undefined {
   if (ownRequestMark(userAgent).siteIndex && page.pathname !== '/' && !homePageRead) {
     return undefined
   }
@@ -277,8 +282,8 @@ function atEnd(markdown: string, block: string): string {
 }
 
 /**
- * Place the block in a rendered markdown copy. The page was chosen for what it
- * says, so its own facts always come first.
+ * By default, the page's own facts come first. A site can place a short
+ * action immediately after the summary instead.
  *
  * - A short copy (up to `OPENING_AFTER_PAGE_BYTES`) is read whole: the block
  *   goes at its end, after everything the page says.
@@ -286,10 +291,20 @@ function atEnd(markdown: string, block: string): string {
  *   leading facts, and before its first section, so it stays near the top.
  * - A copy with no section heading gets the block at its end.
  *
- * Headings inside a fenced code block are not sections. With `block` undefined
- * the copy is returned untouched.
+ * Headings inside a fenced code block are not sections. With no block, only the
+ * optional invitation is inserted.
  */
-export function withOpening(markdown: string, block: string | undefined): string {
+export function withOpening(
+  copy: string,
+  block: OpeningBlock | undefined,
+  invitation?: string,
+): string {
+  // Keep the question address next to the title, even on a page with an
+  // early action. Preserve the original short/long cut-off for default sites.
+  if (typeof block === 'object') {
+    return insertAfterSummary(copy, [invitation, block.afterSummary].filter(Boolean).join('\n\n'))
+  }
+  const markdown = withAskInvitation(copy, invitation)
   if (block === undefined) return markdown
   if (byteLength(markdown) <= OPENING_AFTER_PAGE_BYTES) return atEnd(markdown, block)
   const lines = markdown.split('\n')

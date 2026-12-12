@@ -339,7 +339,9 @@ describe('createRebilderAsk: no question', () => {
       '',
     )
     expect(res?.status).toBe(200)
-    expect(res?.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    // No Accept names text/markdown, so the page is labelled text/plain, as
+    // the gateway labels it (core/media-type.ts).
+    expect(res?.headers.get('content-type')).toBe('text/plain; charset=utf-8')
     expect(res?.headers.get('cache-control')).toBe('no-store')
     const body = (await res?.text()) ?? ''
     expect(body.startsWith('# Ask store.example.com\n')).toBe(true)
@@ -421,6 +423,17 @@ describe('createRebilderAsk: a question', () => {
     expect(headers.get('x-rebilder-requester-user-agent')).toHaveLength(512)
     expect(headers.get('x-rebilder-requester-referer')).toHaveLength(2048)
     expect(headers.get('x-rebilder-requester-signature-agent')).toHaveLength(512)
+  })
+
+  it.each([['md','md'],['MARKDOWN','md'],['JSON','json'],['html',undefined],['arbitrary',undefined]])('keeps just the explicit public answer format %s', async (format, expected) => {
+    const { fetch, calls } = stub(() => ok('Answer','text/plain; charset=utf-8'))
+    const request = new Request(`${STORE_ORIGIN}/ask?q=hello&format=${format}&secret=never-forward`, {headers:{accept:'text/html'}})
+    const response=await createRebilderAsk({ apiKey: KEY, fetch })(request, 'hello')
+    expect(calls[0]!.url).toBe(SERVICE + '/v1/ask')
+    expect(calls[0]!.init.body).toBe(JSON.stringify({query:'hello',format:expected}))
+    expect(new Headers(calls[0]!.init.headers).get('accept')).toBe('text/html')
+    expect(response?.headers.get('content-type')).toContain('text/plain')
+    expect(await response?.text()).toBe('Answer')
   })
 
   it('passes the caller accept header through', async () => {

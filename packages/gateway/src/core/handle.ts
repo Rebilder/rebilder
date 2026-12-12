@@ -42,7 +42,6 @@ import {
   readAndStripAskIntent,
   resolveAskPath,
   servesAskPage,
-  withAskInvitation,
 } from './ask'
 import { classifyRequest } from './classify'
 import {
@@ -58,6 +57,7 @@ import {
 import { isHomePageRead, openingFor, withOpening } from './opening'
 import { buildEvent, emitEvent, ownRequestMark } from './events'
 import { markdownVariantPage } from './markdown-urls'
+import { labelMarkdownFor } from './media-type'
 import { isMissingPage, markdownNotFoundResponse } from './not-found'
 import { isOwnPageRead, isPageRead, pagesOptions, resolvePage, type PageRuntime } from './pages'
 import { markdownResponse, renderPageMarkdown, resolveMarkdownWithSource } from './render'
@@ -75,8 +75,10 @@ import type { GatewayConfig } from './types'
  * Handle one request end to end.
  *
  * Returns:
- * - a markdown `Response` (`text/markdown; charset=utf-8`, `Vary: Accept`,
- *   `X-Rebilder-Path: markdown`) when the request classified as agent traffic
+ * - a markdown `Response` (`Vary: Accept`, `X-Rebilder-Path: markdown`, and
+ *   `text/markdown; charset=utf-8` when `Accept` names `text/markdown`,
+ *   otherwise `text/plain; charset=utf-8`: see ./media-type.ts) when the
+ *   request classified as agent traffic
  *   and a configured source matched the URL, or
  * - a protocol `Response` when the request classified onto the protocol path
  *   and the merchant's `config.protocols` handler (see GatewayConfig) served
@@ -103,6 +105,15 @@ import type { GatewayConfig } from './types'
  * own pages. A direct caller leaves it out.
  */
 export async function handleRequest(
+  req: Request,
+  config: GatewayConfig,
+  runtime?: GatewayRuntime,
+): Promise<Response | null> {
+  const response = await handleUnlabeled(req, config, runtime)
+  return response === null ? null : labelMarkdownFor(req.headers.get('accept'), response)
+}
+
+async function handleUnlabeled(
   req: Request,
   config: GatewayConfig,
   runtime?: GatewayRuntime,
@@ -442,8 +453,9 @@ export async function handleRequest(
         emit('markdown', 'sourced', variant.source, undefined, variant.profile)
         return markdownResponse(
           withOpening(
-            withAskInvitation(variant.markdown, invitation),
+            variant.markdown,
             openingFor(config, page, userAgent, homePageRead),
+            invitation,
           ),
           page.href,
           variant.profile,
@@ -455,8 +467,9 @@ export async function handleRequest(
         emit('markdown', 'sourced', PAGE_SOURCE, undefined, copy.rendering.profile)
         return markdownResponse(
           withOpening(
-            withAskInvitation(copy.rendering.markdown, invitation),
+            copy.rendering.markdown,
             openingFor(config, page, userAgent, homePageRead),
+            invitation,
           ),
           page.href,
           copy.rendering.profile,
@@ -530,8 +543,9 @@ export async function handleRequest(
       emit('markdown', 'sourced', PAGE_SOURCE, undefined, copy.rendering.profile)
       return markdownResponse(
         withOpening(
-          withAskInvitation(copy.rendering.markdown, invitation),
+          copy.rendering.markdown,
           openingFor(config, reqUrl, userAgent, homePageRead),
+          invitation,
         ),
         reqUrl.href,
         copy.rendering.profile,
@@ -568,8 +582,9 @@ export async function handleRequest(
   // it renders its own response.)
   return markdownResponse(
     withOpening(
-      withAskInvitation(resolution.markdown, invitation),
+      resolution.markdown,
       openingFor(config, reqUrl, userAgent, homePageRead),
+      invitation,
     ),
     reqUrl.href,
     resolution.profile,

@@ -149,7 +149,8 @@ describe('config.pages: the copy', () => {
     const { fetch } = pageFetch()
     const { config: cfg } = config({ pages: { fetch } })
     const res = await handleRequest(makeRequest(PAGE_PATH, CHATGPT_USER_HEADERS), cfg)
-    expect(res!.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    // ChatGPT refuses text/markdown, and did not ask for it: text/plain.
+    expect(res!.headers.get('content-type')).toBe('text/plain; charset=utf-8')
     expect(res!.headers.get('cache-control')).toBe('private, no-store')
   })
 
@@ -220,7 +221,7 @@ describe('config.pages: the copy', () => {
     const { fetch, requests } = pageFetch()
     const { config: cfg, events } = config({ pages: { fetch }, markdownUrls: true })
     const res = await handleRequest(makeRequest(`${PAGE_PATH}.md`, BROWSER_CHROME_HEADERS), cfg)
-    expect(res!.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    expect(res!.headers.get('content-type')).toBe('text/plain; charset=utf-8')
     expect(res!.headers.get('link')).toContain(`<${PAGE_URL}>; rel="canonical"`)
     expect(requests[0]!.url).toBe(`https://page.invalid${PAGE_PATH}`)
     expect(events[0]!.response.source).toBe('page')

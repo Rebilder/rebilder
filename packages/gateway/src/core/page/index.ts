@@ -10,6 +10,7 @@
  *   title    the first `<h1>` in the content, else `og:title`, else `<title>`
  *   summary  `<meta name="description">`, else `og:description`
  *   facts    the page's JSON-LD: price, availability, rating, dates
+ *   actions  public booking, quote, contact and browsing links in navigation
  *   sections the content of `<main>` (or `<body>`), in document order
  *
  * A page with no title, or with almost no text in its content, has no copy:
@@ -19,6 +20,7 @@
  */
 
 import type { DocumentSource } from '@rebilder/render-md'
+import { navigationActions } from './actions'
 import { escapeLineStart, escapeText } from './escape'
 import { pageFacts } from './facts'
 import { parsePage } from './html'
@@ -63,6 +65,7 @@ export function htmlToDocument(html: string, pageUrl: string | URL): PageCopy | 
     const described = clean(page.meta['description']) ?? clean(page.meta['og:description'])
     const summary = described === undefined ? undefined : escapeLineStart(escapeText(described))
     const { facts, updated } = pageFacts(page.jsonLd)
+    const actions = navigationActions(page.root, base)
     const robots = `${page.meta['robots'] ?? ''},${page.meta['googlebot'] ?? ''}`.toLowerCase()
 
     const document: DocumentSource = {
@@ -70,6 +73,7 @@ export function htmlToDocument(html: string, pageUrl: string | URL): PageCopy | 
       title,
       kind: 'page',
       sections: body.sections,
+      ...(actions.length ? {actions} : {}),
       ...(summary !== undefined ? { summary } : {}),
       ...(facts.length > 0 ? { facts } : {}),
       ...(updated !== undefined ? { updated } : {}),

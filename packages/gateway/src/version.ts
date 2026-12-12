@@ -3,4 +3,4 @@
  * equal to `package.json` by `tests/version.test.ts`, so a release that bumps
  * one and not the other fails its tests.
  */
-export const GATEWAY_VERSION = '0.11.0'
+export const GATEWAY_VERSION = '0.12.0'

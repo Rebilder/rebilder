@@ -1,3 +1,4 @@
+import { isMarkdownCopy } from './media-type'
 import { publicOrigin } from './ask'
 import { pagesNeedOrigin, pagesOptions } from './pages'
 import type { GatewayConfig, SourceKind } from './types'
@@ -234,8 +235,9 @@ export function inspectGatewayResponse(response: Response | null): GatewayDiagno
         nextStep: 'Check your adapter and origin logs for this request.',
       },
     ]
-  const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
-  if (contentType !== 'text/markdown')
+  // A Markdown copy is labelled `text/plain` for a request that did not name
+  // `text/markdown` (./media-type.ts); `X-Rebilder-Path: markdown` still says what it is.
+  if (!isMarkdownCopy(response))
     return [
       {
         code: 'not-markdown',

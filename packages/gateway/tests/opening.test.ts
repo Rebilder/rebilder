@@ -107,6 +107,23 @@ describe('config.opening: the block every markdown copy carries', () => {
     expect(await empty?.text()).toBe(body)
   })
 
+  it('can lead with the same action even when a reader only gets the first section', async () => {
+    const request = makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS)
+    const res = await handleRequest(request, config({
+      frontmatter: true,
+      askPath: '/ask',
+      askInvitation: true,
+      opening: { ...OPENING, placement: 'after-summary' },
+    }))
+    const body = (await res?.text()) ?? ''
+    expect(body.startsWith('---\n')).toBe(true)
+    expect(body.indexOf(BLOCK_ON_PDP)).toBeGreaterThan(body.indexOf('\n# '))
+    expect(body.indexOf('This site answers')).toBeGreaterThan(body.indexOf('\n# '))
+      expect(body.indexOf(BLOCK_ON_PDP)).toBeGreaterThan(body.indexOf('This site answers'))
+    expect(body.indexOf(BLOCK_ON_PDP)).toBeLessThan(body.indexOf('## Description'))
+    expect(body.split(BLOCK_ON_PDP)).toHaveLength(2)
+  })
+
   it('puts the block at the end of a short copy, after everything the page says', async () => {
     const plain = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), config())
     const res = await handleRequest(
