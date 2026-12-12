@@ -2,6 +2,11 @@
 
 Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dates are the day each version reached npm.
 
+## 0.14.0 (2026-12-12)
+
+- A page copy can keep links to public guides for visits, accessibility, volunteering, admissions, library cards and help. The visible label and the path must agree. The link opens the site’s own page.
+- Use `publicGuideKind` to identify a guide by path and `publicPageAction` to check the label and link against the page’s origin.
+
 ## 0.13.0 (2026-12-12)
 
 - Opening a question in a browser now shows a reply, sources and public links. The form lets a visitor ask another question without JavaScript. A connected calendar can include a link to review a specific time.

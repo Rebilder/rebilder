@@ -12,6 +12,12 @@ const labels = {
     /^(?:get|request|ask for) (?:a |an |your )?(?:free |custom )?(?:quote|estimate|proposal)$|^(?:quote|estimate|proposal|custom orders|special requests)$/i,
   contact:
     /^(?:contact(?: us| sales| the team)?|talk to (?:us|sales|our team)|get in touch|enquire|inquire)$/i,
+  help: /^(?:help|support|(?:help|support) cent(?:er|re)|get help|get support|help and support)$/i,
+  visit: /^(?:visit(?: us)?|plan (?:a|your) visit|visitor information)$/i,
+  volunteer: /^(?:volunteer(?: with us| opportunities)?|volunteering|become a volunteer|ways to volunteer)$/i,
+  admissions: /^(?:admissions?|how to apply|admissions information|apply for admission)$/i,
+  accessibility: /^(?:accessibility|accessibility information|accessible entrance)$/i,
+  'library-card': /^(?:get |get a |get your |apply for |apply for a |apply for your |)library cards?$|^get a card$/i,
   browse:
     /^(?:shop(?: now| all)|(?:view |view our |see |see our )(?:pricing|prices|plans|rates|menu|rooms|services|products|catalog))$/i,
 }
@@ -25,8 +31,28 @@ const paths = {
     /^(?:shop|shop-all|pricing|prices|plans|rates|menu|rooms|services|products|catalog|collections\/all)$/,
 }
 
-type Kind = keyof typeof labels
-const kinds = Object.keys(labels) as Kind[]
+const kinds = Object.keys(paths) as (keyof typeof paths)[]
+
+// The preview, homepage link and installed gateway use one list. A matched
+// path alone never authorizes a read. Callers also check the visible link,
+// origin, access rules and page content.
+const guides = {
+  help: /^(?:help|support|(?:help|support)-cent(?:er|re)|get-help|get-support)$/,
+  visit: /^(?:visit(?:-us)?|plan-your-visit|visitor-information|visit\/plan-your-visit)$/,
+  volunteer: /^(?:get-involved\/)?(?:volunteer|volunteer-opportunities|volunteering)$/,
+  admissions: /^(?:admissions?|how-to-apply|admissions\/how-to-apply)$/,
+  accessibility: /^(?:visit\/|about\/)?(?:accessibility|accessible-entrance)$/,
+  'library-card': /^(?:library\/|services\/|using-the-library\/)?(?:library-cards?|get-a-library-card|get-a-card)$/,
+}
+type Guide = keyof typeof guides
+const guideKinds = Object.keys(guides) as Guide[]
+
+export function publicGuideKind(pathname: string): Guide | undefined {
+  if (!pathname.startsWith('/') || pathname.includes('//')) return undefined
+  const path = pathname.slice(1).toLowerCase().replace(/\/$/, '')
+    .replace(/^en\/|^en-[a-z]{2}\//, '').replace(/^pages\//, '')
+  return guideKinds.find((key) => guides[key].test(path))
+}
 
 /** Only links back to this origin, with no state or credentials. */
 export function publicPageAction(text: string, href: string, base: URL): ActionSource | null {
@@ -61,7 +87,10 @@ export function publicPageAction(text: string, href: string, base: URL): ActionS
     .slice(1)
     .replace(/\/$/, '')
     .replace(/^pages\//, '')
-  const kind = kinds.find((key) => labels[key].test(label) && paths[key].test(path))
+  const guide = publicGuideKind(target.pathname)
+  const kind = guide ?? kinds.find((key) => labels[key].test(label) && paths[key].test(path))
+  if (guide && (!labels[guide].test(label) ||
+    (guide === 'library-card' && !/library/i.test(label + ' ' + target.pathname)))) return null
   if (!kind) return null
   return { label, url: target.href, kind: kind === 'browse' ? 'other' : kind }
 }

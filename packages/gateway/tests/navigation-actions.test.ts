@@ -37,10 +37,32 @@ describe('a next step from the site’s own navigation', () => {
     ['Check availability', '/availability', 'book'],
     ['Book now', '/reservations/', 'book'],
     ['Special requests', '/special-requests', 'quote'],
+    ['Get a library card', '/library-card', 'library-card'],
+    ['Plan your visit', '/visit', 'visit'],
+    ['Volunteer with us', '/volunteer', 'volunteer'],
+    ['Help center', '/help', 'help'],
+    ['Admissions', '/admissions', 'admissions'],
+    ['Accessibility', '/accessibility', 'accessibility'],
+    ['Get a library card', '/pages/get-a-card', 'library-card'],
+    ['Get a card', '/library/get-a-card/', 'library-card'],
+    ['Volunteer', '/get-involved/volunteer', 'volunteer'],
+    ['How to apply', '/admissions/how-to-apply/', 'admissions'],
+    ['Accessibility', '/en-ca/visit/accessibility', 'accessibility'],
+    ['Help centre', '/en/pages/help-centre', 'help'],
   ])('recognizes %s on a matching page', (label, href, kind) => {
     expect(
       publicPageActions(`<div role="navigation"><a href="${href}">${label}</a></div>`, home),
     ).toEqual([{ label, url: home + href, kind }])
+  })
+  it.each([
+    ['Help', '/checkout'], ['Get a library card', '/library-card/submit'],
+    ['Volunteer', '/volunteer?commit=1'], ['Admissions', '/volunteer'],
+    ['Plan your visit', 'https://another.example/visit'], ['Accessibility', '/account'],
+    ['Get a card', '/get-a-card'], ['Accessibility', '/account/accessibility'],
+    ['Volunteer', '/me/volunteer'], ['Get a library card', '/private/library-card'],
+    ['Help centre', '/pages/help#sign-in'], ['Apply for admission', '/admissions/submit'],
+  ])('requires a matching public information page for %s', (label, href) => {
+    expect(publicPageActions(`<nav><a href="${href}">${label}</a></nav>`, home)).toEqual([])
   })
   it('reads visible words, ignores decoration, deduplicates links, and caps the list', () => {
     const html =
