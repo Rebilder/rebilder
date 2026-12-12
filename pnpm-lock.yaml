@@ -20,8 +20,8 @@ importers:
   examples/cloudflare-worker:
     dependencies:
       '@rebilder/gateway':
-        specifier: ^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0
-        version: 0.5.0
+        specifier: ^0.12.0
+        version: 0.12.0
     devDependencies:
       '@types/node':
         specifier: ^26.1.2
@@ -925,20 +925,20 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@rebilder/agent-detect@0.3.0':
-    resolution: {integrity: sha512-0wrdNn1Jp/8eqL18BrFJRVGkBMxbl/UrDF6JnCsW1tt/ogA3Z/pMLuI+J62W1K1gYM+/E7gLPqWuKh4sjh1k1A==}
+  '@rebilder/agent-detect@0.4.2':
+    resolution: {integrity: sha512-fmO4VAPjQx/fUT1DlbXRqe/X2HaiPXBYyu3HEt/nM38iiEx+qVcZs3AzaNWMM1sNhe8mezalvCPvcNrSYCfd0A==}
     engines: {node: '>=22'}
 
-  '@rebilder/events@0.7.0':
-    resolution: {integrity: sha512-EKguX1wzKbhmBdbGfrsY+8++UzXy3tLyAVvb/aPeecVxKyHJ9mRX8dWaZfcWD7i7MmndHOeuC5uJaWVuGrTOsg==}
+  '@rebilder/events@0.12.0':
+    resolution: {integrity: sha512-OV9Gb8pSzeC/3aQeAXb64RcoofkoCYZN4bRk2A2G+D9Sip41r98q+Qkx7pmYw8xlZILlxbp5Yl9Bn92JTHVskQ==}
     engines: {node: '>=22'}
 
-  '@rebilder/gateway@0.5.0':
-    resolution: {integrity: sha512-SmLosu2EWh4kJsgF2nwBPeT7unrVdGhNRVtyVXIocrQYjyVXLuaDc41ZpVY7L+KkyEc3nRT/j/iDGpAZbR1Sgg==}
+  '@rebilder/gateway@0.12.0':
+    resolution: {integrity: sha512-ZZt8T8e+/Sae+8PnxjShIzUEzzsLmdxw+7jFKbMl/gd9De6/oZvpIOLYVvxiOqYJ/GeIRDDffOracq4z5Nuf0g==}
     engines: {node: '>=22'}
 
-  '@rebilder/render-md@0.4.0':
-    resolution: {integrity: sha512-AYn4za68Mm1t85jUP68RJdlx92B1PhoL4Q/GQYzmYI9QyY/ykuW5gQYKd/oZ4ntA6IGK6/jujISkoure5df2gQ==}
+  '@rebilder/render-md@0.6.0':
+    resolution: {integrity: sha512-ERqWXXpyJlo29janj1OREsRtlB4PebnyzT+K4NwV4pHJBBR9QxMYeU7q8jY9SDTy/9+Ud2NOjUMhKHVttsgWPg==}
     engines: {node: '>=22'}
 
   '@rollup/rollup-android-arm-eabi@4.62.4':
@@ -2589,17 +2589,17 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@rebilder/agent-detect@0.3.0': {}
+  '@rebilder/agent-detect@0.4.2': {}
 
-  '@rebilder/events@0.7.0': {}
+  '@rebilder/events@0.12.0': {}
 
-  '@rebilder/gateway@0.5.0':
+  '@rebilder/gateway@0.12.0':
     dependencies:
-      '@rebilder/agent-detect': 0.3.0
-      '@rebilder/events': 0.7.0
-      '@rebilder/render-md': 0.4.0
+      '@rebilder/agent-detect': 0.4.2
+      '@rebilder/events': 0.12.0
+      '@rebilder/render-md': 0.6.0
 
-  '@rebilder/render-md@0.4.0': {}
+  '@rebilder/render-md@0.6.0': {}
 
   '@rollup/rollup-android-arm-eabi@4.62.4':
     optional: true

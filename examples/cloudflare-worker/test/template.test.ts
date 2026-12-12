@@ -101,7 +101,12 @@ describe('the template survives being copied out of the monorepo', () => {
 
   it('imports nothing from the monorepo by relative path', () => {
     // A `../../packages/...` import compiles here and is a 404 anywhere else.
-    for (const file of ['src/index.ts', 'src/gateway-config.ts', 'src/content.ts']) {
+    for (const file of [
+      'src/index.ts',
+      'src/curated.ts',
+      'src/gateway-config.ts',
+      'src/content.ts',
+    ]) {
       expect(read(file), file).not.toMatch(/from '\.\.\/\.\.\//)
     }
   })
@@ -134,9 +139,15 @@ describe('the wrangler config is deployable as written', () => {
     expect(wrangler).toContain('ROUTES')
   })
 
-  it('declares the ORIGIN var the entry point reads', () => {
-    expect(wrangler).toContain('"ORIGIN"')
-    expect(read('src/index.ts')).toContain('env.ORIGIN')
+  it('leaves the hostname and secret for the installer, with reporting off', () => {
+    expect(wrangler).toContain('"REBILDER_DOMAIN"')
+    expect(wrangler).toContain('"workers_dev": false')
+    expect(wrangler).toContain('"preview_urls": false')
+    expect(wrangler).toContain('"REBILDER_REPORT_VISITS": "false"')
+    expect(wrangler).not.toContain('"REBILDER_API_KEY"')
+    expect(read('src/index.ts')).toContain('env.REBILDER_DOMAIN')
+    expect(read('src/index.ts')).not.toContain("from './gateway-config'")
+    expect(read('src/index.ts')).not.toContain("from './content'")
   })
 })
 

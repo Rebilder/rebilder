@@ -1,171 +1,54 @@
-# Rebilder gateway on Cloudflare Workers
+# Let customers ask your site a question
 
-Put `@rebilder/gateway` in front of a site you already have. AI agents that ask
-for `text/markdown` get clean, fact-first markdown rendered from data you
-declare; browsers, Googlebot and everything else reach your origin untouched.
+This Cloudflare Worker reads your existing public HTML. A chat assistant that opens the site can find your prices, policies and links to book or ask for a quote. A visitor using a browser sees your usual site. Connect a Rebilder site key to answer questions at `/ask`.
 
-No origin changes. No plugin. No rebuild of your site.
+Use a hostname that already points to your website through a [proxied Cloudflare DNS record](https://developers.cloudflare.com/workers/configuration/routing/routes/). The Worker runs on a route in front of your existing site. Check that the route is free. If another Worker already serves your site, [add the gateway to that Worker](https://rebilder.com/docs/adapters/cloudflare) instead of replacing it. Choose one final HTTPS hostname, including `www` if your site redirects there.
 
-```text
-                     ┌──────────────────────────────────────┐
-  Agent ────────────►│  Worker                              │
-  Accept:            │   agent + a page you described       │──► markdown
-  text/markdown      │                                      │    (no origin hit)
-                     │   everything else                    │──► your origin
-  Browser ──────────►│                                      │    (unchanged)
-  Googlebot          └──────────────────────────────────────┘
-```
+## Use the dashboard
 
----
+1. Download the [Worker kit](https://rebilder.com/downloads) and open `worker.js` from the ZIP. This file contains the complete module. It needs no install or build.
+2. In Cloudflare Workers, create a new Worker. Replace the starter module with the contents of `worker.js`. Deploy it without a public preview address.
+3. In the Worker settings, add the text variable `REBILDER_DOMAIN` with your exact hostname, for example `www.example.com`. If `/ask` already belongs to your website, also set `REBILDER_ASK_PATH` to `/ask-this-site`. Check that the selected address is free.
+4. Add a [Worker route](https://developers.cloudflare.com/workers/configuration/routing/routes/) such as `www.example.com/*`. Keep your existing origin and DNS record. At this point an assistant can read a copy of your public pages.
+5. For live questions, add the site’s own key from [Rebilder Console](https://rebilder.com/console/install) as a [Worker secret](https://developers.cloudflare.com/workers/configuration/secrets/) named `REBILDER_API_KEY`. Deploy the changes. Keep the key out of text variables, files and chat.
 
-## Deploy it
+## Or use the command line
 
-**Prerequisites:** a Cloudflare account, and your domain on Cloudflare (any
-plan, including Free). Workers routes need the zone to be on Cloudflare — if
-your DNS is elsewhere, this template can still run on a `workers.dev` URL, but
-it will not be in front of your site.
-
-### 1. Get the project
-
-Copy this directory anywhere and `npm install`. There is nothing
-monorepo-specific in it — it depends on the published `@rebilder/gateway`, and
-`test/template.test.ts` exists to keep it that way.
-
-If you are starting from nothing, the four files that matter are `package.json`,
-`wrangler.jsonc`, `src/index.ts` and `src/gateway-config.ts`; `src/content.ts`
-is yours to write. From a bare Worker:
+Use Node.js 24 or later. In the extracted directory, run these commands with your own hostname. The source in `src/index.ts` and the ready-to-use module implement the same flow.
 
 ```sh
-npm create cloudflare@latest my-rebilder-gateway -- --type=hello-world --ts
-cd my-rebilder-gateway
-npm install @rebilder/gateway
+npm install
+npm run setup -- www.example.com
+npm run preview
 ```
 
-then copy the four files across.
-
-### 2. Describe your pages
-
-Open `src/content.ts`. It ships with a fictional bike workshop so that step 3
-shows you something real. Replace it with your own pages: a title, a canonical
-URL, and the facts that matter — prices, hours, whether booking is required,
-what is included.
-
-Facts are typed (`money`, `hours`, `boolean`, `list`, `date`, `url`, `number`,
-`text`) and they render first, so an agent reading top-down has your whole
-machine-readable payload before any prose.
-
-Start with five pages. The ones worth doing first are the ones where a wrong
-answer costs you: prices, opening hours, service inclusions, eligibility.
-
-### 3. See it work, locally
-
-```sh
-npm run dev
-```
-
-Then, in another terminal:
-
-```sh
-curl -H 'Accept: text/markdown' http://localhost:8787/services/bike-fitting
-```
-
-You should get markdown. Ask for HTML instead and the request goes to your
-origin — which, locally, means whatever `ORIGIN` points at.
-
-### 4. Point it at your domain
-
-Edit `wrangler.jsonc` and uncomment `routes`:
-
-```jsonc
-"routes": [
-  { "pattern": "example.com/*", "zone_name": "example.com" },
-  { "pattern": "www.example.com/*", "zone_name": "example.com" }
-],
-```
-
-This is the only edit the template requires.
-
-### 5. Ship
+If `/ask` is taken, add `--keep-ask` to the setup command. Review the generated `rebilder-site.json`. The preview is a local build. Check the route and the hostname before the next steps. You need permission to change the Cloudflare zone.
 
 ```sh
 npx wrangler login
-npm run deploy
+npm run publish:site
+npm run connect
+npm run check:site
 ```
 
-Verify against the live site:
+Enter the key only at Wrangler’s secret prompt. Use a fresh directory for each site. The setup command won't overwrite a previous config.
 
-```sh
-curl -sI https://example.com/services/bike-fitting \
-  -H 'Accept: text/markdown' | grep -i 'content-type\|x-rebilder-path'
-```
+## Check the result
 
-`content-type: text/markdown` and `x-rebilder-path: markdown` mean you are
-live. Watch traffic with `npm run tail`.
+- Open the homepage in a browser and check that the original page loads.
+- In a new chat with web access, ask “Using https://www.example.com/ what does the business offer? Include the source and the next link.” Replace the example address with yours. A chat may answer from a cached copy or skip the web.
+- Open `https://www.example.com/ask?q=What+do+you+offer%3F&format=md` using your own domain and chosen path. Look for a reply and a source from the site. The first question may start indexing. Check the pages in Console if no source is available yet. The command `npm run check:site` performs these public reads with a diagnostic client. It never submits a booking or a contact form.
 
----
+## What the Worker sends
 
-## Rolling back
+An ordinary page read uses the public page without the visitor’s session. The Worker leaves account, checkout, admin and signed addresses with the origin. The site must serve useful HTML for a copy. A price that exists only inside a signed-in session stays there.
 
-`npx wrangler delete` removes the Worker and every route with it; your site
-serves exactly as it did before, immediately. There is no residue — the gateway
-never modified your origin.
+Adding the secret connects the chosen question path to Rebilder for this site and makes the question link visible in assistant copies. Public questions go to the Rebilder answer service. Use public details only. The Worker also offers a guide at `/llms.txt` and preserves an existing text guide. No chat plugin is required.
 
-To disable it without deleting, comment out `routes` and redeploy.
+Visit reporting is off by default. To enable assistant visit reporting, set `REBILDER_REPORT_VISITS` to `true` and `REBILDER_STORE_ID` to the site ID from Console. With the CLI, add `--report-visits YOUR-SITE-ID` to setup. This sends assistant and crawler events to Rebilder. The site ID is different from the secret.
 
----
+## Turn it off
 
-## What this costs you
+Remove the Worker route in Cloudflare to return traffic directly to the origin. Removing just the secret turns off the question service and visit reporting. The Worker makes no edits to your website or catalog.
 
-| | |
-|---|---|
-| Requests to your origin | **Unchanged.** The gateway adds no origin requests. Markdown responses are served from the edge and never reach your origin at all, so wiring it up moves some traffic off your servers rather than onto them. |
-| Latency for humans | One edge hop that was already happening if you are on Cloudflare. Classification is a handful of header string scans — pure compute, no I/O. |
-| Latency for agents | Lower. A described page is rendered at the edge from data in the Worker bundle. |
-| Cloudflare cost | Workers Free covers 100,000 requests/day. |
-
-The gateway's own budget is p95 < 50ms compute with **no network calls on the
-hot path**. This template holds to it by keeping content in the bundle — a
-`Map.get`, not a lookup over the network. If you outgrow that, the next step is
-Workers KV with a bundled fallback, not an origin fetch per request.
-
----
-
-## Serving behavior
-
-The template renders the business facts declared in `src/content.ts`. Keep equivalent representations of the same offer consistent and source private or personalized offers through their own authorized flow.
-
-Known search crawlers pass through to canonical HTML. Unmatched routes and handled resolver failures fall back to the origin. Test the deployed request path and your rollback before relying on the connection.
-
----
-
-## Where to go next
-
-- **Check your score first.** [rebilder.com/scan](https://rebilder.com/scan)
-  measures how a page reads to an agent today, before you change anything.
-- **The gateway's full API** —
-  [`@rebilder/gateway`](https://www.npmjs.com/package/@rebilder/gateway), or
-  [rebilder.com/docs/reference](https://rebilder.com/docs/reference). Products,
-  policies and catalogs are wired the same way as documents.
-- **Not on Cloudflare?** The same config runs on Next.js, Express, Fastify,
-  Shopify, SvelteKit, Astro, Hono, Bun, Deno, Netlify and Vercel. See
-  [the framework guides](https://rebilder.com/docs/adapters/frameworks).
-- **Crawler and publication policy** —
-  [rebilder.com/bots](https://rebilder.com/bots).
-
----
-
-## Development
-
-```sh
-npm test          # the template's own tests, including a run in workerd
-npm run typecheck
-```
-
-`npm test` also starts the Worker in workerd, Cloudflare's runtime, through
-wrangler, and checks that agents get markdown and browsers reach your origin.
-
-Inside the Rebilder repository this directory is a workspace member, so the
-root `pnpm lint`, `pnpm typecheck` and `pnpm test` cover it. It depends on the **published**
-`@rebilder/gateway`, so these tests assert that the template works against the
-artifact a merchant actually installs; the workerd test also runs it against
-the workspace gateway source.
+The Worker and gateway use the Apache License 2.0. The ZIP includes the license and source for the Worker. The [gateway source](https://github.com/rebilder/rebilder) is public.

@@ -2,10 +2,15 @@
   "name": "@rebilder/example-cloudflare-worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Deployable Cloudflare Worker that puts @rebilder/gateway in front of an existing site. Copy the directory, edit src/content.ts, run wrangler deploy.",
+  "description": "Serve public pages and a live question link on an existing Cloudflare site.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
+    "setup": "node setup.mjs",
+    "preview": "wrangler deploy --dry-run --config rebilder-site.json",
+    "publish:site": "wrangler deploy --config rebilder-site.json",
+    "connect": "wrangler secret put REBILDER_API_KEY --config rebilder-site.json",
+    "check:site": "node verify.mjs",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "tail": "wrangler tail",
@@ -14,7 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@rebilder/gateway": "^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0"
+    "@rebilder/gateway": "^0.12.0"
   },
   "devDependencies": {
     "@types/node": "^26.1.2",

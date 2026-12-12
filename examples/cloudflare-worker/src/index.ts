@@ -1,59 +1,118 @@
 /**
- * The Worker entry point. Deploy this unchanged.
- *
- * HOW THE PASS-THROUGH REACHES YOUR ORIGIN. Mounted on a Workers *route*
- * (`example.com/*`), the default `fetch(req)` inside the handler is a
- * subrequest to a URL this Worker itself serves — Cloudflare does not
- * re-invoke a Worker for its own subrequest to the same route, so the request
- * continues to your origin. That is the standard reverse-proxy pattern and it
- * needs no configuration.
- *
- * If you would rather not depend on that behaviour — or you are running this
- * Worker on a `workers.dev` subdomain in front of a origin somewhere else —
- * set the `ORIGIN` var in `wrangler.jsonc` and the handler rewrites the host
- * explicitly instead. Both paths are exercised by `test/worker.test.ts`.
- *
- * WHAT A FAILURE DOES. Nothing, from your visitors' point of view. A gateway
- * error, a malformed source, a resolver that throws — every one of them falls
- * through to the origin, because the site staying up outranks any markdown we
- * might have served.
+ * Cloudflare route for an existing origin. Each domain has its own Worker.
+ * No example content, visitor cookies or API keys go into a page copy.
  */
+import { createHttpEventSink, createRebilderAsk, type GatewayConfig } from '@rebilder/gateway'
 import { createGatewayFetchHandler } from '@rebilder/gateway/edge'
-import { gatewayConfig } from './gateway-config'
 
 export interface Env {
-  /**
-   * Optional. Hostname of your origin, e.g. `origin.example.com`. Leave unset
-   * on a route-mounted Worker; set it when the Worker is not sitting directly
-   * in front of the origin it should forward to.
-   */
-  ORIGIN?: string
+  REBILDER_DOMAIN?: string
+  REBILDER_API_KEY?: string
+  REBILDER_ASK_PATH?: string
+  REBILDER_STORE_ID?: string
+  REBILDER_REPORT_VISITS?: string
 }
 
-/**
- * Forward to `env.ORIGIN`, preserving path, query, method, headers and body.
- * `redirect: 'manual'` so a 301 from the origin reaches the visitor as a 301
- * rather than being resolved inside the Worker.
- */
-function forwardToOrigin(req: Request, origin: string): Promise<Response> {
-  const url = new URL(req.url)
-  url.hostname = origin
-  url.port = ''
-  return fetch(new Request(url, req), { redirect: 'manual' })
+interface Context {
+  waitUntil(promise: Promise<unknown>): void
 }
 
-const routeMountedHandler = createGatewayFetchHandler(gatewayConfig)
+// The question limiter belongs to a site, not a single request. Do not keep
+// a Request or its execution context across calls. Rotate with the binding.
+let connector:
+  { domain: string; key: string; ask: ReturnType<typeof createRebilderAsk> } | undefined
+function questionHook(domain: string, key: string) {
+  if (connector?.domain !== domain || connector.key !== key) {
+    connector = {
+      domain,
+      key,
+      ask: createRebilderAsk({
+        apiKey: key,
+        clientKey: (req) => req.headers.get('cf-connecting-ip') ?? undefined,
+      }),
+    }
+  }
+  return connector.ask
+}
+
+function publicPage(url: URL) {
+  // Only marketing parameters on an ordinary page. Forward private addresses,
+  // signed links and actions directly to the original site.
+  for (const name of url.searchParams.keys()) {
+    if (!/^utm_(?:source|medium|campaign|term|content)$/i.test(name)) return false
+  }
+  let path
+  try {
+    path = decodeURIComponent(url.pathname)
+  } catch {
+    return false
+  }
+  return (
+    !/%|\\/.test(path) &&
+    !/(?:^|\/)(?:admin|api|account|my-account|orders?|login|logout|sign-in|sign-out|auth|cart|checkout|payments?|password|preview|wp-admin|wp-login\.php|wp-json)(?:\/|$)/i.test(
+      path,
+    )
+  )
+}
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
-    if (env.ORIGIN === undefined || env.ORIGIN === '') {
-      return routeMountedHandler(req)
+  async fetch(req: Request, env: Env, ctx: Context): Promise<Response> {
+    const url = new URL(req.url)
+    const host = env.REBILDER_DOMAIN?.trim().toLowerCase()
+    const local = !host && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+    // The key can answer only on the exact HTTPS hostname the owner named.
+    if (!local && (!host || url.protocol !== 'https:' || host !== url.hostname || url.port)) {
+      if (url.hostname.endsWith('.workers.dev'))
+        return new Response('Use the configured site address.', { status: 404 })
+      return fetch(req)
     }
-    // Built per-request only in the explicit-origin case, which is the
-    // uncommon one; the default path uses the handler built at module scope.
-    const handler = createGatewayFetchHandler(gatewayConfig, {
-      fallback: (request) => forwardToOrigin(request, env.ORIGIN as string),
-    })
-    return handler(req)
+    const key = !local && env.REBILDER_API_KEY?.trim()
+    const path = env.REBILDER_ASK_PATH?.trim() || '/ask'
+    const connected = key && (path === '/ask' || path === '/ask-this-site')
+    const questionRoute = connected && (url.pathname === path || url.pathname === '/ask')
+    if (
+      !questionRoute &&
+      ((req.method !== 'GET' && req.method !== 'HEAD') ||
+        !publicPage(url) ||
+        req.headers.has('authorization') ||
+        url.pathname === '/ask' ||
+        url.pathname === '/ask-this-site')
+    )
+      return fetch(req)
+
+    const storeId = env.REBILDER_STORE_ID?.trim()
+    const config: GatewayConfig = {
+      storeId: storeId || url.hostname,
+      pages: {
+        cacheSeconds: 0,
+        include: (page) =>
+          publicPage(page) && page.pathname !== '/ask' && page.pathname !== '/ask-this-site',
+      },
+      ...(connected
+        ? {
+            ask: questionHook(url.hostname, key),
+            askPath: path,
+            llmsTxt: true,
+          }
+        : {}),
+    }
+
+    // Optional agent reporting is separate from answering questions. This
+    // closure lives only for this fetch and cannot capture the next request.
+    if (key && storeId && env.REBILDER_REPORT_VISITS === 'true') {
+      config.onEvent = (event) => {
+        const sink = createHttpEventSink({
+          url: 'https://api.rebilder.com',
+          apiKey: key,
+          agentsOnly: true,
+          maxBatch: 1,
+          waitUntil: (promise) => ctx.waitUntil(promise),
+          onError: () => {},
+        })
+        sink.emit(event)
+      }
+    }
+
+    return createGatewayFetchHandler(config)(req)
   },
 }

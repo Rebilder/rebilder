@@ -10,6 +10,7 @@
   "compatibility_date": "2026-08-01",
   "alias": {
     "@rebilder/gateway/edge": "../../../../packages/gateway/src/adapters/edge/index.ts",
+    "@rebilder/gateway": "../../../../packages/gateway/src/index.ts",
     "@rebilder/agent-detect": "../../../../packages/agent-detect/src/index.ts",
     "@rebilder/render-md": "../../../../packages/render-md/src/index.ts",
     "@rebilder/events": "../../../../packages/events/src/index.ts"

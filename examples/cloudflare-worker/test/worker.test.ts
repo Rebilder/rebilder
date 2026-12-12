@@ -14,7 +14,7 @@
  * than a 500" needs to be a fact rather than a design intention.
  */
 import { describe, expect, it, vi } from 'vitest'
-import worker from '../src/index'
+import worker from '../src/curated'
 import { COLLECTIONS, DOCUMENTS } from '../src/content'
 
 /** The origin's reply, when the Worker forwards to it. */

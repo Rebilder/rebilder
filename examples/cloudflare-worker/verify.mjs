@@ -1,0 +1,87 @@
+/** Read the same public URLs a customer can open. Never needs an API key. */
+import { readFileSync } from 'node:fs'
+
+async function check() {
+  const config = JSON.parse(readFileSync(new URL('./rebilder-site.json', import.meta.url), 'utf8'))
+  const domain = config.vars?.REBILDER_DOMAIN
+  const path = config.vars?.REBILDER_ASK_PATH
+  if (
+    typeof domain !== 'string' ||
+    !/^[a-z0-9.-]+\.[a-z]{2,63}$/.test(domain) ||
+    config.route !== domain + '/*' ||
+    !['/ask', '/ask-this-site'].includes(path)
+  ) {
+    throw Error('Check the domain, route and question path in rebilder-site.json.')
+  }
+  const base = 'https://' + domain
+  const read = async (route, accept, chat = false) => {
+    const response = await fetch(base + route, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(20000),
+      headers: {
+        accept,
+        'user-agent': chat
+          ? 'rebilder-install-check/1.0 ChatGPT-User/1.0'
+          : 'rebilder-install-check/1.0',
+      },
+    })
+    if (response.status >= 300 && response.status < 400)
+      throw Error('The address redirects. Use the final public hostname.')
+    if (!response.ok)
+      throw Error(
+        `${route.split('?')[0]} returned HTTP ${response.status}. Check the route and Worker settings.`,
+      )
+    return response
+  }
+  const browser = await read('/', 'text/html')
+  if (!browser.headers.get('content-type')?.includes('text/html'))
+    throw Error('The home page did not return HTML for a browser.')
+  await browser.body?.cancel()
+  console.log('Browser home page is available.')
+  const chat = await read('/', 'text/html', true)
+  if (chat.headers.get('x-rebilder-path') !== 'markdown') {
+    throw Error(
+      'No page copy was found. Check the proxied record and Worker route. Pages need readable HTML.',
+    )
+  }
+  const body = await chat.text()
+  console.log('Chat reader receives a page copy.')
+  if (
+    !chat.headers.get('link')?.includes(`<${path}>; rel="service-desc"`) ||
+    !body.includes(base + path + '?q=')
+  ) {
+    throw Error('No question link on the home page. Run npm run connect and check REBILDER_DOMAIN.')
+  }
+  const address = path + '?q=What+do+you+offer%3F'
+  const response = await read(address, 'application/json')
+  const reply = await response.json()
+  if (!['answered', 'partial', 'unanswered'].includes(reply.status))
+    throw Error('Unexpected answer format. Check whether the website already uses that address.')
+  if (
+    reply.status === 'unanswered' ||
+    !reply.answer ||
+    !reply.results?.some((item) => item.source?.quote && item.url)
+  ) {
+    throw Error(
+      'The site received the question but has no sourced answer yet. Check the indexed pages in the Console, then retry.',
+    )
+  }
+  const readable = await read(address + '&format=md', 'text/html', true)
+  if (
+    !/^(?:text\/plain|text\/markdown)\b/.test(readable.headers.get('content-type') ?? '') ||
+    !(await readable.text()).includes(reply.results[0].url)
+  ) {
+    throw Error(
+      'The readable answer does not include the same source. Check whether a cache is rewriting responses.',
+    )
+  }
+  console.log(
+    `The site returned a sourced reply (${reply.status}). Open ${base}${address}&format=md`,
+  )
+}
+await check().catch((error) => {
+  console.error(
+    error instanceof SyntaxError ? 'Check that the question address returns JSON.' : error.message,
+  )
+  process.exitCode = 1
+})

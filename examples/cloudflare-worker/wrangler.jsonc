@@ -1,44 +1,24 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-
-  // Rename this to something recognisable in your Cloudflare dashboard.
-  "name": "rebilder-gateway",
-
+  "name": "rebilder-site",
   "main": "src/index.ts",
-
-  // Pinned deliberately. A compatibility date is how a Worker keeps behaving
-  // the way it did the day you deployed it; bump it when you have re-tested,
-  // not because it looks old.
   "compatibility_date": "2026-08-01",
+  "workers_dev": false,
+  "preview_urls": false,
 
-  // ---------------------------------------------------------------------
-  // ROUTES — the one thing you must edit before this does anything.
-  // ---------------------------------------------------------------------
-  //
-  // Uncomment and set to the zone you want the gateway in front of. The
-  // Worker must be on the SAME hostname as your site: it decides per request
-  // whether to render markdown or forward to your origin, so it has to see
-  // the request first.
-  //
-  //   "routes": [
-  //     { "pattern": "example.com/*", "zone_name": "example.com" },
-  //     { "pattern": "www.example.com/*", "zone_name": "example.com" }
-  //   ],
-  //
-  // Deploying with no routes gives you a *.workers.dev URL, which is enough
-  // to see markdown come out but is not in front of anything. Pair it with
-  // the ORIGIN var below if you want the pass-through to work there too.
+  // ROUTES. Replace both occurrences with the same public hostname and
+  // uncomment the line below. Use a Worker route on a proxied hostname.
+  // "routes": [{ "pattern": "www.example.com/*", "zone_name": "example.com" }],
 
   "vars": {
-    // Optional. Leave empty on a route-mounted Worker — the pass-through
-    // reaches your origin on its own. Set it to your origin hostname (no
-    // scheme, e.g. "origin.example.com") when the Worker is not mounted
-    // directly in front of the site it forwards to.
-    "ORIGIN": ""
-  },
-
-  // Logs from `onEvent` land in `wrangler tail` and in the dashboard.
-  "observability": {
-    "enabled": true
+    // Or leave unset here and use the setup command in the guide.
+    // "REBILDER_DOMAIN": "www.example.com",
+    // Use "/ask-this-site" if your website already has an /ask page.
+    "REBILDER_ASK_PATH": "/ask",
+    // To report assistant visits, use the site ID from your Rebilder Console.
+    // "REBILDER_STORE_ID": "",
+    "REBILDER_REPORT_VISITS": "false"
   }
+  // Add REBILDER_API_KEY as a Worker secret to turn on live questions.
+  // Do not put the key here.
 }

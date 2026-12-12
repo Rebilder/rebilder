@@ -31,7 +31,10 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { unstable_startWorker } from 'wrangler'
 
-const ORIGIN_HTML = '<!doctype html><title>Origin</title>'
+const ORIGIN_HTML = `<!doctype html><html lang="en"><head><title>Bike fitting</title></head>
+<body><nav><a href="/book">Book an appointment</a></nav><main><h1>Bike fitting</h1>
+<p>A full fitting in the workshop costs £180.00 and takes an hour.</p>
+<p>Bring your own bike and the shoes you normally ride in.</p></main></body></html>`
 
 const PUBLISHED_CONFIG = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url))
 const WORKSPACE_CONFIG = fileURLToPath(
@@ -78,10 +81,13 @@ function suite(label: string, config: string): void {
       })
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toContain('text/markdown')
-      expect(res.headers.get('vary')).toBe('Accept')
+      expect(res.headers.get('vary')?.toLowerCase()).toContain('accept')
       const body = await res.text()
       expect(body).toContain('Bike fitting')
       expect(body).toContain('£180.00')
+      expect(body).toContain('Bring your own bike')
+      expect(body).not.toContain('example.com')
+      expect(body).not.toContain('/ask?q=')
     })
 
     it('forwards a browser to the origin and marks the response as negotiated', async () => {
@@ -91,7 +97,10 @@ function suite(label: string, config: string): void {
       expect(res.status).toBe(200)
       expect(await res.text()).toBe(ORIGIN_HTML)
       expect(res.headers.get('vary')?.toLowerCase()).toContain('accept')
-      expect(res.headers.get('link') ?? '').toContain('rel="alternate"')
+      // No curated source is registered. Reading a page on demand cannot
+      // promise an alternate before the site's HTML has been examined.
+      expect(res.headers.get('link') ?? '').not.toContain('rel="alternate"')
+      expect(res.headers.get('link') ?? '').not.toContain('service-desc')
     })
 
     it('forwards Googlebot to the origin even when it asks for markdown', async () => {

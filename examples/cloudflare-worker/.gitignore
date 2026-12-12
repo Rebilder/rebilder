@@ -1,2 +1,7 @@
 # wrangler dev and the workerd test write local state here
 .wrangler/
+node_modules/
+.dev.vars*
+.env*
+rebilder-site.json
+dist/
