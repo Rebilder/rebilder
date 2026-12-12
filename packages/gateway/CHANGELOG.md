@@ -2,6 +2,12 @@
 
 Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dates are the day each version reached npm.
 
+## 0.13.0 (2026-12-12)
+
+- Opening a question in a browser now shows a reply, sources and public links. The form lets a visitor ask another question without JavaScript. A connected calendar can include a link to review a specific time.
+- Use `?format=html` for a link to the web page. Ordinary software clients still receive JSON by default. Explicit JSON, Markdown, POST and connection requests keep their formats.
+- The connector builds the page locally from the data it receives. Custom handlers can use `wantsAskDocument` and `askDocumentResponse` to serve the same view on their own sites.
+
 ## 0.12.0 (2026-12-12)
 
 - Page copies made with `pages: true` can keep up to four same-origin links to book, request a quote, get in touch or browse. The visible words and the destination must match. A link opens a page and never submits a request. Use `publicPageActions` to read these links from HTML or a gateway Markdown copy, and `publicPageAction` to check a single label and URL.

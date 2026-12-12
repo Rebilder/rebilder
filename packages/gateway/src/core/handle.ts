@@ -44,6 +44,7 @@ import {
   servesAskPage,
 } from './ask'
 import { classifyRequest } from './classify'
+import { askDocumentResponse, wantsAskDocument } from '../ask/document'
 import {
   howToAskPage,
   howToAskResponse,
@@ -399,7 +400,9 @@ async function handleUnlabeled(
         emit('html-variant', 'not-applicable', undefined, { tool: ASK_PAGE_TOOL }, undefined, {
           status: 200,
         })
-        return howToAskResponse(howToAskPage(addresses))
+        return wantsAskDocument(req)
+          ? askDocumentResponse(addresses.host)
+          : howToAskResponse(howToAskPage(addresses))
       }
     }
     let response: Response | null

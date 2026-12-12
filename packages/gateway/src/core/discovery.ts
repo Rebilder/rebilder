@@ -320,7 +320,7 @@ export function askLine(address: string): string {
  *
  * ```tsx
  * const ask = askThisSite(gatewayConfig, 'https://example.com/')
- * {ask && <p>{ask.line}</p>}
+ * {ask && <a href={ask.address}>Ask us a question</a>}
  * ```
  */
 export function askThisSite(config: GatewayConfig, url: string | URL): AskThisSite | null {

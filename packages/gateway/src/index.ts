@@ -36,6 +36,7 @@ export type { GatewayRuntime } from './core/handle'
 // build step or a test. The reader types are for writing an adapter.
 export { htmlToDocument } from './core/page'
 export { publicPageAction, publicPageActions } from './core/page/actions'
+export { askDocumentResponse, wantsAskDocument } from './ask/document'
 export type { PageCopy } from './core/page'
 export type { PageReader, PageRuntime } from './core/pages'
 // Agent access control (Phase 3). `compileAccessPolicy` is exported so a host

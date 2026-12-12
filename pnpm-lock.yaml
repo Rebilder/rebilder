@@ -20,7 +20,7 @@ importers:
   examples/cloudflare-worker:
     dependencies:
       '@rebilder/gateway':
-        specifier: ^0.12.0
+        specifier: ^0.12.0 || ^0.13.0
         version: 0.12.0
     devDependencies:
       '@types/node':

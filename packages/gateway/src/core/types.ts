@@ -299,8 +299,8 @@ export interface GatewayConfig {
    */
   askPath?: string
   /**
-   * Answer a `GET` to the ask path with no question with a short markdown
-   * page: what the address does, how to ask, one example, and the MCP address
+   * A visit to the empty ask path opens a question form. Other readers
+   * get a Markdown guide with an example, formats and the MCP address
    * when one is named (`mcp`). An agent that finds the address and opens it
    * learns how to use it instead of getting an error.
    *

@@ -28,6 +28,7 @@ import {
 } from '../core/ask'
 import { howToAskPage, howToAskResponse, type SiteAgentAddresses } from '../core/discovery'
 import { labelMarkdownFor } from '../core/media-type'
+import { askDocumentResponse, wantsAskDocument } from './document'
 import { GATEWAY_VERSION } from '../version'
 
 /** Options for `createRebilderAsk`. */
@@ -82,8 +83,8 @@ export interface RebilderAskOptions {
    */
   mcp?: boolean
   /**
-   * Answer a `GET` with no question with a short markdown page saying how to
-   * ask. Default `true`. `false` answers it with `400` `missing_query`, as
+   * A browser gets a question form. Other readers get a short Markdown
+   * guide. Default `true`. `false` answers it with `400` `missing_query`, as
    * before the page existed. Through the gateway, `config.askPage` decides
    * when it is set, and the page names the addresses the gateway names: your
    * `publicOrigin`, your `mountPath` and your MCP server. Called from a route
@@ -545,9 +546,10 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
     return headers
   }
 
-  async function answer(req: Request, query: string): Promise<Response> {
+  async function answer(req: Request, query: string, context?: AskContext): Promise<Response> {
+    const document = wantsAskDocument(req)
     const headers: Record<string, string> = {
-      accept: clean(req.headers.get('accept'), 256) ?? 'application/json',
+      accept: document ? 'application/json' : clean(req.headers.get('accept'), 256) ?? 'application/json',
       ...requesterHeaders(req),
     }
 
@@ -555,13 +557,30 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
     // when the reader only sends Accept: text/html. Pass a format, never
     // the URL, arbitrary query parameters or a browser's request body.
     const requested = new URL(req.url).searchParams.get('format')?.trim().toLowerCase()
-    const format = requested === 'markdown' || requested === 'md' ? 'md'
+    const format = document ? 'json'
+      : requested === 'markdown' || requested === 'md' ? 'md'
       : requested === 'json' ? 'json' : undefined
     const reply = await exchange('/v1/ask', headers, JSON.stringify({ query, format }), async (res) => {
       if (res.status === 200 || res.status === 400) {
         const text = await readCapped(res)
         if (text === null) return unavailable()
         const type = res.headers.get('content-type')?.trim() || JSON_TYPE
+        if (document) {
+          // Never serve a proxy error page or arbitrary response HTML
+          // from the business's own origin. Use only the data contract.
+          if (mediaType(type) !== 'application/json') return unavailable()
+          if (res.status === 400) return jsonResponse(400, {
+            error: 'invalid_question', message: 'Enter a short public question.',
+          })
+          try {
+            const page = askDocumentResponse(askPageAddresses(req, context).host, JSON.parse(text))
+            if (!page) return unavailable()
+            page.headers.set(INTENT_HEADER_TOOL, FORWARDED)
+            return page
+          } catch {
+            return unavailable()
+          }
+        }
         if (res.status === 400) {
           return new Response(text, {
             status: 400,
@@ -691,6 +710,7 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
         // way there is one page: the same function writes it, from the
         // gateway's addresses whenever the gateway handed them over.
         if (req.method === 'GET' && (context?.askPage ?? pageByDefault)) {
+          if (wantsAskDocument(req)) return askDocumentResponse(askPageAddresses(req, context).host)
           // Labelled as the gateway labels it, for a hook mounted as a route.
           return labelMarkdownFor(
             req.headers.get('accept'),
@@ -702,7 +722,7 @@ export function createRebilderAsk(options: RebilderAskOptions): AskHook {
         if (await askBodyOverLimit(req)) return tooLong()
         return missingQuery()
       }
-      return overLimit(req) ?? (await answer(req, query))
+      return overLimit(req) ?? (await answer(req, query, context))
     } catch {
       return null
     }

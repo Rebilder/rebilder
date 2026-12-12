@@ -19,7 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@rebilder/gateway": "^0.12.0"
+    "@rebilder/gateway": "^0.12.0 || ^0.13.0"
   },
   "devDependencies": {
     "@types/node": "^26.1.2",

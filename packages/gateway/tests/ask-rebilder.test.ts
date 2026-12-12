@@ -425,7 +425,7 @@ describe('createRebilderAsk: a question', () => {
     expect(headers.get('x-rebilder-requester-signature-agent')).toHaveLength(512)
   })
 
-  it.each([['md','md'],['MARKDOWN','md'],['JSON','json'],['html',undefined],['arbitrary',undefined]])('keeps just the explicit public answer format %s', async (format, expected) => {
+  it.each([['md','md'],['MARKDOWN','md'],['JSON','json'],['arbitrary',undefined]])('keeps just the explicit public answer format %s', async (format, expected) => {
     const { fetch, calls } = stub(() => ok('Answer','text/plain; charset=utf-8'))
     const request = new Request(`${STORE_ORIGIN}/ask?q=hello&format=${format}&secret=never-forward`, {headers:{accept:'text/html'}})
     const response=await createRebilderAsk({ apiKey: KEY, fetch })(request, 'hello')
@@ -434,6 +434,23 @@ describe('createRebilderAsk: a question', () => {
     expect(new Headers(calls[0]!.init.headers).get('accept')).toBe('text/html')
     expect(response?.headers.get('content-type')).toContain('text/plain')
     expect(await response?.text()).toBe('Answer')
+  })
+
+  it('renders an explicit HTML request locally and keeps other parameters out of the service request', async () => {
+    const { fetch, calls } = stub(() => ok(JSON.stringify({
+      protocol: 'nlweb/0.5', status: 'answered', query: 'hello', answer: 'Yes.', results: [],
+    })))
+    const request = new Request(`${STORE_ORIGIN}/ask?q=hello&format=html&secret=never-forward`, {
+      headers: { accept: 'text/html' },
+    })
+    const response = await createRebilderAsk({ apiKey: KEY, fetch })(request, 'hello')
+    expect(calls[0]!.url).toBe(SERVICE + '/v1/ask')
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ query: 'hello', format: 'json' })
+    expect(new Headers(calls[0]!.init.headers).get('accept')).toBe('application/json')
+    expect(response?.headers.get('content-type')).toContain('text/html')
+    const text = await response?.text()
+    expect(text).toContain('<p>Yes.</p>')
+    expect(text).not.toContain('never-forward')
   })
 
   it('passes the caller accept header through', async () => {
