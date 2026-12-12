@@ -22,6 +22,15 @@ function fixture(overrides: Env = {}, status = 200) {
     const request = new Request(url, init)
     requests.push(request)
     if (request.url === api + '/v1/ask') {
+      if ((await request.clone().json()).format === 'json')
+        return Response.json({
+          protocol: 'nlweb/0.5',
+          status: 'partial',
+          query: 'What do you offer?',
+          answer: 'Double room $220.',
+          results: [{ name: 'Rooms', url: site + '/rooms' }],
+          actions: { links: [{ label: 'Book a room', url: site + '/book' }] },
+        })
       return new Response(serviceReply, { status, headers: { 'content-type': 'text/plain' } })
     }
     if (request.url === api + '/v1/events') return new Response(null, { status: 204 })
@@ -67,6 +76,34 @@ describe('on a proxied website', () => {
     expect(sent.headers.get('authorization')).toBe('Bearer ' + key)
     expect(sent.headers.get('cookie')).toBeNull()
     expect(await sent.json()).toEqual({ query: 'What do you offer?', format: 'md' })
+  })
+
+  it('opens a chat link as a usable answer without calling a booking page', async () => {
+    const { read, requests } = fixture({ REBILDER_ASK_PATH: '/ask-this-site' })
+    const headers = { accept: 'text/html,application/xhtml+xml', 'sec-fetch-dest': 'document' }
+    const blank = await read('/ask-this-site', { headers })
+    expect(await blank.text()).toContain('<form method="get"')
+    expect(requests).toHaveLength(0)
+    for (const [url, init] of [
+      ['/ask-this-site?q=What+do+you+offer%3F&utm_source=chatgpt.com', { headers }],
+      ['/ask-this-site?q=What+do+you+offer%3F&format=html', { headers: { accept: '*/*' } }],
+    ] as const) {
+      const response = await read(url, init)
+      expect(response.headers.get('content-type')).toContain('text/html')
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+      expect(response.headers.get('cache-control')).toContain('no-store')
+      const page = await response.text()
+      expect(page).toContain('Double room $220.')
+      expect(page).toContain('href="' + site + '/rooms"')
+      expect(page).toContain('href="' + site + '/book"')
+      expect(page).toContain('name="q"')
+      expect(page).not.toMatch(/<script|utm_source|local-worker-test-key/i)
+    }
+    expect(requests).toHaveLength(2)
+    for (const sent of requests) {
+      expect(sent.url).toBe(api + '/v1/ask')
+      expect(await sent.json()).toEqual({ query: 'What do you offer?', format: 'json' })
+    }
   })
 
   it('leaves an existing ask page alone with no key or when the owner picks another path', async () => {

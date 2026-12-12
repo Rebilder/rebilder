@@ -37,7 +37,8 @@ Enter the key only at Wrangler’s secret prompt. Use a fresh directory for each
 
 - Open the homepage in a browser and check that the original page loads.
 - In a new chat with web access, ask “Using https://www.example.com/ what does the business offer? Include the source and the next link.” Replace the example address with yours. A chat may answer from a cached copy or skip the web.
-- Open `https://www.example.com/ask?q=What+do+you+offer%3F&format=md` using your own domain and chosen path. Look for a reply and a source from the site. The first question may start indexing. Check the pages in Console if no source is available yet. The command `npm run check:site` performs these public reads with a diagnostic client. It never submits a booking or a contact form.
+- Open `https://www.example.com/ask?q=What+do+you+offer%3F` using your own domain and chosen path. Look for an answer with a source. Edit the question and try another one. The form works without JavaScript. Questions appear in the address, so keep private details out.
+- Add `&format=md` to compare the text a chat can read. The first question may start indexing. Check the pages in Console if no source is available yet. The command `npm run check:site` checks the public homepage and the same question as data, text and a browser page. It never submits a booking or a contact form.
 
 ## What the Worker sends
 

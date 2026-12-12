@@ -75,9 +75,24 @@ async function check() {
       'The readable answer does not include the same source. Check whether a cache is rewriting responses.',
     )
   }
-  console.log(
-    `The site returned a sourced reply (${reply.status}). Open ${base}${address}&format=md`,
-  )
+  const url = address + '&format=html'
+  const page = await read(url, 'text/html')
+  const html = await page.text()
+  if (
+    !page.headers.get('content-type')?.startsWith('text/html') ||
+    !page.headers.get('cache-control')?.includes('no-store') ||
+    page.headers.get('referrer-policy') !== 'no-referrer' ||
+    !html.includes('<form method="get"') ||
+    !html.includes('name="q"') ||
+    !html.includes('value="What do you offer?"') ||
+    !html.includes('<article><h1>')
+  ) {
+    throw Error(
+      'The browser did not get an editable answer page with caching disabled. Check the Worker version and any cache or HTML rewriting on this path.',
+    )
+  }
+  console.log(`The site returned a sourced reply (${reply.status}). Open ${base}${url}`)
+  console.log(`To compare the text a chat can read, open ${base}${address}&format=md`)
 }
 await check().catch((error) => {
   console.error(

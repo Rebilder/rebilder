@@ -20,8 +20,8 @@ importers:
   examples/cloudflare-worker:
     dependencies:
       '@rebilder/gateway':
-        specifier: ^0.12.0 || ^0.13.0
-        version: 0.12.0
+        specifier: ^0.13.0
+        version: 0.13.0
     devDependencies:
       '@types/node':
         specifier: ^26.1.2
@@ -933,8 +933,8 @@ packages:
     resolution: {integrity: sha512-OV9Gb8pSzeC/3aQeAXb64RcoofkoCYZN4bRk2A2G+D9Sip41r98q+Qkx7pmYw8xlZILlxbp5Yl9Bn92JTHVskQ==}
     engines: {node: '>=22'}
 
-  '@rebilder/gateway@0.12.0':
-    resolution: {integrity: sha512-ZZt8T8e+/Sae+8PnxjShIzUEzzsLmdxw+7jFKbMl/gd9De6/oZvpIOLYVvxiOqYJ/GeIRDDffOracq4z5Nuf0g==}
+  '@rebilder/gateway@0.13.0':
+    resolution: {integrity: sha512-hGJCMkFgio2O2uMrv90+7celxj5pftxJzgArSeM/8hFptD2e3yOzW+6EIKYerxZWuv5CUOPGhNels5UZBhAG8A==}
     engines: {node: '>=22'}
 
   '@rebilder/render-md@0.6.0':
@@ -2593,7 +2593,7 @@ snapshots:
 
   '@rebilder/events@0.12.0': {}
 
-  '@rebilder/gateway@0.12.0':
+  '@rebilder/gateway@0.13.0':
     dependencies:
       '@rebilder/agent-detect': 0.4.2
       '@rebilder/events': 0.12.0
