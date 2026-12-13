@@ -1,6 +1,6 @@
 # Let visitors ask your site a question
 
-This Cloudflare Worker reads your public pages. A chat assistant that opens your site can find an accessibility guide, directions for getting a library card or a link to book a visit. A visitor using a browser sees your usual site. Add a Rebilder site key to answer questions at `/ask`.
+This Cloudflare Worker gives AI assistants a readable copy of your public pages. A developer can find your API reference, a reader can check your research and a buyer can compare product specifications. Visitors see your usual website. Add a Rebilder site key to answer questions at `/ask`.
 
 Use a hostname that already points to your website through a [proxied Cloudflare DNS record](https://developers.cloudflare.com/workers/configuration/routing/routes/). The Worker runs on a route in front of your existing site. Check that the route is free. If another Worker already serves your site, [add the gateway to that Worker](https://rebilder.com/docs/adapters/cloudflare) instead of replacing it. Choose one final HTTPS hostname, including `www` if your site redirects there.
 
@@ -45,6 +45,8 @@ Enter the key only at Wrangler’s secret prompt. Use a fresh directory for each
 The Worker reads the public page without the visitor’s session. It leaves account, checkout, admin and signed addresses with the origin. A price that exists only inside a signed-in session stays there.
 
 For a page copy, include a title and at least 80 characters of main text in the HTML before JavaScript runs. On a shorter page the Worker leaves the original HTML in place. Once you connect your key, you can still link directly to `/ask` or `/ask-this-site`. Put that link in the public page where visitors and assistants can find it.
+
+Try “Where are your docs?” with a visible navigation link called Docs at `/docs`. Other examples include API reference at `/docs/reference`, Release notes at `/changelog`, Research at `/research` and Specifications at `/specifications`. Use pages on the same site and put the details in a visible paragraph. A link can still help when a page lacks enough detail for a complete answer.
 
 Adding the secret connects the chosen question path to Rebilder for this site and makes the question link visible in assistant copies. Public questions go to the Rebilder answer service. Use public details only. The Worker also offers a guide at `/llms.txt` and preserves an existing text guide. No chat plugin is required.
 
