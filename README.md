@@ -1,12 +1,70 @@
 # Rebilder
 
-Open-source packages that help AI agents read your website. Serve agents clean
-markdown rendered from your own data while people and search crawlers keep your
-HTML. Check how well any page reads to an agent with the Agent Readability
-Score.
+Give AI assistants answers they can cite and links people can use. A developer
+can find a sample webhook, a reader can download the data behind a chart and
+an engineer can compare two models against a specification.
 
-Everything here is Apache-2.0 and runs on your own infrastructure. You do not
-need a Rebilder account.
+## Try a question
+
+Paste this into a new chat with web access. You don’t need a plugin.
+
+> Open https://rebilder.com/examples/api and tell me which event I can use
+> to test a webhook. Link to the sample payload and the retry rules.
+
+This fictional API uses `report.ready`. Check the answer against the
+[sample payload](https://rebilder.com/examples/api/payload) and
+[retry rules](https://rebilder.com/examples/api/retries).
+
+You can also ask Rebilder about its own API from a terminal.
+
+```sh
+curl -fsS 'https://rebilder.com/ask?q=Where+are+your+API+docs%3F&format=md'
+```
+
+The response includes the answer, its source and a link to the
+[API reference](https://rebilder.com/docs/reference).
+[Try a question on your own public page](https://rebilder.com/tools/hear-your-site)
+for free before installing anything.
+
+## Connect your website
+
+The open-source gateway serves a readable copy of your public pages to
+assistants. Visitors and search crawlers keep the original HTML. You can
+run the packages here on your infrastructure under Apache-2.0 without a
+Rebilder account.
+
+```sh
+npm install @rebilder/gateway
+```
+
+Follow the [quickstart](https://rebilder.com/docs/quickstart). The
+[framework](https://rebilder.com/docs/adapters/frameworks) and
+[runtime](https://rebilder.com/docs/adapters/runtimes) guides cover SvelteKit,
+Nuxt, Astro, Hono, Bun, Deno, Netlify and Vercel.
+[`examples/cloudflare-worker`](examples/cloudflare-worker) is a Worker you can
+deploy in front of an existing site.
+
+To answer questions at `/ask`, connect your own answer handler or use
+[Rebilder’s hosted answers](https://rebilder.com/docs/ask) with a site key.
+Keep the key on the server. Link to the question page from your public site
+so visitors and assistants can find it. Only use public details in questions
+because they appear in the URL.
+
+## Check a page
+
+Check the API reference from the answer above. The Agent Readability Score
+measures how well an assistant can read the page. For a second check, replace
+the address with a public URL on your site.
+
+```sh
+npx rebilder check https://rebilder.com/docs/reference
+```
+
+In Claude Code, you can add the scanner as an optional MCP server.
+
+```sh
+claude mcp add rebilder -- npx -y @rebilder/mcp-server
+```
 
 ## Packages
 
@@ -21,33 +79,6 @@ need a Rebilder account.
 | [`@rebilder/profiles`](packages/profiles) | Open JSON lists of the facts each kind of web page should give AI agents: products, places, services, articles and more. | [npm](https://www.npmjs.com/package/@rebilder/profiles) |
 | [`@rebilder/render-md`](packages/render-md) | Render product, policy and page data as clean markdown and schema.org JSON-LD for AI agents. Deterministic output, no dependencies. | [npm](https://www.npmjs.com/package/@rebilder/render-md) |
 
-## Get started
-
-Check a page from your terminal:
-
-```sh
-npx rebilder check https://example.com
-```
-
-Let your AI assistant run the same check:
-
-```sh
-claude mcp add rebilder -- npx -y @rebilder/mcp-server
-```
-
-Serve markdown to agents from your site:
-
-```sh
-npm install @rebilder/gateway
-```
-
-Then follow the [quickstart](https://rebilder.com/docs/quickstart). The
-[framework](https://rebilder.com/docs/adapters/frameworks) and
-[runtime](https://rebilder.com/docs/adapters/runtimes) guides cover SvelteKit,
-Nuxt, Astro, Hono, Bun, Deno, Netlify and Vercel.
-[`examples/cloudflare-worker`](examples/cloudflare-worker) is a Worker you can
-deploy in front of an existing site.
-
 ## Documentation
 
 - [Documentation](https://rebilder.com/docs)
@@ -58,7 +89,7 @@ deploy in front of an existing site.
 
 ## Develop
 
-You need Node.js 22 or later and pnpm 9.
+Use Node.js 24 and pnpm 9 to develop the packages and the Worker example.
 
 ```sh
 pnpm install
