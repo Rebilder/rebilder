@@ -1,6 +1,6 @@
-# Let customers ask your site a question
+# Let visitors ask your site a question
 
-This Cloudflare Worker reads your existing public HTML. A chat assistant that opens the site can find your prices, policies and links to book or ask for a quote. A visitor using a browser sees your usual site. Connect a Rebilder site key to answer questions at `/ask`.
+This Cloudflare Worker reads your public pages. A chat assistant that opens your site can find an accessibility guide, directions for getting a library card or a link to book a visit. A visitor using a browser sees your usual site. Add a Rebilder site key to answer questions at `/ask`.
 
 Use a hostname that already points to your website through a [proxied Cloudflare DNS record](https://developers.cloudflare.com/workers/configuration/routing/routes/). The Worker runs on a route in front of your existing site. Check that the route is free. If another Worker already serves your site, [add the gateway to that Worker](https://rebilder.com/docs/adapters/cloudflare) instead of replacing it. Choose one final HTTPS hostname, including `www` if your site redirects there.
 
@@ -36,13 +36,15 @@ Enter the key only at Wrangler’s secret prompt. Use a fresh directory for each
 ## Check the result
 
 - Open the homepage in a browser and check that the original page loads.
-- In a new chat with web access, ask “Using https://www.example.com/ what does the business offer? Include the source and the next link.” Replace the example address with yours. A chat may answer from a cached copy or skip the web.
-- Open `https://www.example.com/ask?q=What+do+you+offer%3F` using your own domain and chosen path. Look for an answer with a source. Edit the question and try another one. The form works without JavaScript. Questions appear in the address, so keep private details out.
+- In a new chat with web access, ask “Open https://www.example.com/ and tell me what I can do there. Show me the source and one link I can use.” Replace the example address with yours. A chat may answer from a cached copy or skip the web.
+- Open `https://www.example.com/ask?q=What+can+I+do+here%3F` using your own domain and chosen path. Look for an answer with a source. Edit the question and try another one. The form works without JavaScript. Questions appear in the address, so keep private details out.
 - Add `&format=md` to compare the text a chat can read. The first question may start indexing. Check the pages in Console if no source is available yet. The command `npm run check:site` checks the public homepage and the same question as data, text and a browser page. It never submits a booking or a contact form.
 
 ## What the Worker sends
 
-An ordinary page read uses the public page without the visitor’s session. The Worker leaves account, checkout, admin and signed addresses with the origin. The site must serve useful HTML for a copy. A price that exists only inside a signed-in session stays there.
+The Worker reads the public page without the visitor’s session. It leaves account, checkout, admin and signed addresses with the origin. A price that exists only inside a signed-in session stays there.
+
+For a page copy, include a title and at least 80 characters of main text in the HTML before JavaScript runs. On a shorter page the Worker leaves the original HTML in place. Once you connect your key, you can still link directly to `/ask` or `/ask-this-site`. Put that link in the public page where visitors and assistants can find it.
 
 Adding the secret connects the chosen question path to Rebilder for this site and makes the question link visible in assistant copies. Public questions go to the Rebilder answer service. Use public details only. The Worker also offers a guide at `/llms.txt` and preserves an existing text guide. No chat plugin is required.
 

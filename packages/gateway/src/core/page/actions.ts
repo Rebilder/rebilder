@@ -7,6 +7,11 @@ import { MAX_HTML_CHARS, parsePage, type PageElement, type PageNode } from './ht
  * a link to a page. Never turn a form, a command URL or JS into an action.
  */
 const labels = {
+  'docs': /^(?:docs|documentation|developer docs|developer documentation|product documentation|developer guides?|read (?:the )?docs|view (?:the )?docs|getting started|quick ?start|developers|developer portal)$/i,
+  'api-reference': /^(?:(?:read |view )?(?:the )?api (?:docs|documentation|reference|guide)|reference|api reference guide)$/i,
+  'release-notes': /^(?:change ?log|release notes|product updates)$/i,
+  'research': /^(?:research|our research|research reports|publications|research publications|published studies|studies|reports|datasets|data sets)$/i,
+  'specifications': /^(?:(?:product |technical )?(?:specifications|specs|data sheets?|datasheets?)|spec sheets?)$/i,
   book: /^(?:book|schedule|reserve)(?: now| online)?$|^(?:book|schedule|reserve) (?:a |an |your )?(?:call|demo|visit|room|table|tour|service|appointment|consultation)$|^(?:reservations?|check availability|view (?:open times|availability)|find a time)$/i,
   quote:
     /^(?:get|request|ask for) (?:a |an |your )?(?:free |custom )?(?:quote|estimate|proposal)$|^(?:quote|estimate|proposal|custom orders|special requests)$/i,
@@ -37,6 +42,11 @@ const kinds = Object.keys(paths) as (keyof typeof paths)[]
 // path alone never authorizes a read. Callers also check the visible link,
 // origin, access rules and page content.
 const guides = {
+  'docs': /^(?:docs|documentation|developers?|developer-portal|developer-docs|quickstart|getting-started|(?:docs|developers|documentation)\/(?:quickstart|getting-started|introduction|guides))$/,
+  'api-reference': /^(?:api-docs|api-documentation|api-reference|(?:developers|docs|documentation)\/(?:api|api-reference|api-docs|reference|api\/reference))$/,
+  'release-notes': /^(?:docs\/)?(?:release-notes|changelog|product-updates)$/,
+  'research': /^(?:research|publications|studies|reports|research-reports|datasets|research\/(?:publications|reports|datasets))$/,
+  'specifications': /^(?:(?:product-|technical-)?(?:specs|specifications|data-sheets|datasheets)|spec-sheets|products\/(?:specifications|specs|datasheets))$/,
   help: /^(?:help|support|(?:help|support)-cent(?:er|re)|get-help|get-support)$/,
   visit: /^(?:visit(?:-us)?|plan-your-visit|visitor-information|visit\/plan-your-visit)$/,
   volunteer: /^(?:get-involved\/)?(?:volunteer|volunteer-opportunities|volunteering)$/,
@@ -95,7 +105,7 @@ export function publicPageAction(text: string, href: string, base: URL): ActionS
   return { label, url: target.href, kind: kind === 'browse' ? 'other' : kind }
 }
 
-function collector(base: URL) {
+function collector(base: URL, requested?: Guide) {
   const links: ActionSource[] = []
   const seen = new Set<string>()
   return {
@@ -103,7 +113,7 @@ function collector(base: URL) {
     add(text: string, href: string) {
       if (links.length === 4) return
       const link = publicPageAction(text, href, base)
-      if (!link) return
+      if (!link || (requested && link.kind !== requested)) return
       const key = link.url.replace(/\/$/, '')
       if (seen.has(key)) return
       seen.add(key)
@@ -141,8 +151,8 @@ function visibleLabel(nodes: PageNode[]): string {
   return out
 }
 
-export function navigationActions(root: PageElement, base: URL): ActionSource[] {
-  const found = collector(base)
+export function navigationActions(root: PageElement, base: URL, requested?: Guide): ActionSource[] {
+  const found = collector(base, requested)
   function walk(element: PageElement, inNav: boolean) {
     if (excluded(element) || found.links.length === 4) return
     const { name, attrs } = element
@@ -170,8 +180,8 @@ export function navigationActions(root: PageElement, base: URL): ActionSource[] 
 }
 
 /** Recover the gateway's own Actions section when indexing a served copy. */
-function markdownActions(body: string, base: URL): ActionSource[] {
-  const found = collector(base)
+function markdownActions(body: string, base: URL, requested?: Guide): ActionSource[] {
+  const found = collector(base, requested)
   let section = false
   for (const line of body.slice(0, 64_000).split(/\r?\n/)) {
     // Only the front of a generated document. Ignore examples in prose and code.
@@ -193,18 +203,20 @@ function markdownActions(body: string, base: URL): ActionSource[] {
 /**
  * Same-origin review links for a page index. No network I/O or submission.
  * Accept the page’s public HTML or a Markdown copy made by the gateway.
+ * For a specific question, apply the guide filter before the four-link cap.
  */
 export function publicPageActions(
   body: string,
   pageUrl: string | URL,
   format: 'html' | 'markdown' = 'html',
+  requested?: Guide,
 ): ActionSource[] {
   try {
     if (body.length > MAX_HTML_CHARS) return []
     const base = new URL(pageUrl)
-    if (format === 'markdown') return markdownActions(body, base)
+    if (format === 'markdown') return markdownActions(body, base, requested)
     const page = parsePage(body)
-    return page ? navigationActions(page.root, base) : []
+    return page ? navigationActions(page.root, base, requested) : []
   } catch {
     return []
   }

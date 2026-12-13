@@ -1,4 +1,4 @@
-/** Read the same public URLs a customer can open. Never needs an API key. */
+/** Read the same public URLs a visitor can open. Never needs an API key. */
 import { readFileSync } from 'node:fs'
 
 async function check() {
@@ -39,20 +39,26 @@ async function check() {
   await browser.body?.cancel()
   console.log('Browser home page is available.')
   const chat = await read('/', 'text/html', true)
-  if (chat.headers.get('x-rebilder-path') !== 'markdown') {
-    throw Error(
-      'No page copy was found. Check the proxied record and Worker route. Pages need readable HTML.',
-    )
+  let homepageIssue = ''
+  if (chat.headers.get('x-rebilder-path') === 'markdown') {
+    const body = await chat.text()
+    console.log('Chat reader receives a page copy.')
+    if (
+      !chat.headers.get('link')?.includes(`<${path}>; rel="service-desc"`) ||
+      !body.includes(base + path + '?q=')
+    ) {
+      homepageIssue = 'No question link on the home page. Run npm run connect and check REBILDER_DOMAIN.'
+    }
+  } else {
+    await chat.body?.cancel()
+    homepageIssue =
+      'No home page copy. Check the proxied record and Worker route. Include a title and at least 80 characters of main text in the HTML before scripts run.'
   }
-  const body = await chat.text()
-  console.log('Chat reader receives a page copy.')
-  if (
-    !chat.headers.get('link')?.includes(`<${path}>; rel="service-desc"`) ||
-    !body.includes(base + path + '?q=')
-  ) {
-    throw Error('No question link on the home page. Run npm run connect and check REBILDER_DOMAIN.')
+  if (homepageIssue) {
+    console.warn(homepageIssue)
+    console.log('Checking the question page separately.')
   }
-  const address = path + '?q=What+do+you+offer%3F'
+  const address = path + '?q=What+can+I+do+here%3F'
   const response = await read(address, 'application/json')
   const reply = await response.json()
   if (!['answered', 'partial', 'unanswered'].includes(reply.status))
@@ -84,7 +90,7 @@ async function check() {
     page.headers.get('referrer-policy') !== 'no-referrer' ||
     !html.includes('<form method="get"') ||
     !html.includes('name="q"') ||
-    !html.includes('value="What do you offer?"') ||
+    !html.includes('value="What can I do here?"') ||
     !html.includes('<article><h1>')
   ) {
     throw Error(
@@ -93,6 +99,8 @@ async function check() {
   }
   console.log(`The site returned a sourced reply (${reply.status}). Open ${base}${url}`)
   console.log(`To compare the text a chat can read, open ${base}${address}&format=md`)
+  if (homepageIssue)
+    throw Error(`Questions work. Link to ${base}${path} from your site while you fix the home page.`)
 }
 await check().catch((error) => {
   console.error(

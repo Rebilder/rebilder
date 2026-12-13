@@ -2,6 +2,10 @@
 
 Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dates are the day each version reached npm.
 
+## 0.15.0 (2026-12-13)
+
+- Keep public links to documentation, API references, release notes, research and specifications in the page copy. The link text and path must match and lead to a page on the same site. A guide link never calls an API or runs an example.
+
 ## 0.14.0 (2026-12-12)
 
 - A page copy can keep links to public guides for visits, accessibility, volunteering, admissions, library cards and help. The visible label and the path must agree. The link opens the site’s own page.

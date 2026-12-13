@@ -10,6 +10,21 @@ const book = '<a href="/book"><span>Book a room</span> ↗</a>'
 const expected = { label: 'Book a room', url: home + '/book', kind: 'book' }
 
 describe('a next step from the site’s own navigation', () => {
+  it('can find a specific guide after the four links retained for a general index', () => {
+    const links = [
+      ['Book now', '/book'], ['Contact', '/contact'], ['Visit', '/visit'],
+      ['Help', '/help'], ['Docs', '/docs'], ['API reference', '/docs/reference'],
+    ]
+    const html = page('<nav>' + links.map(([label, path]) => `<a href="${path}">${label}</a>`).join('') + '</nav>')
+    const markdown = '## Actions\n\n' + links.map(([label, path]) => `- [${label}](${path})`).join('\n')
+    for (const [input, format] of [[html, 'html'], [markdown, 'markdown']] as const) {
+      expect(publicPageActions(input, home, format)).toHaveLength(4)
+      expect(publicPageActions(input, home, format, 'api-reference')).toEqual([
+        { label: 'API reference', url: home + '/docs/reference', kind: 'api-reference' },
+      ])
+    }
+  })
+
   it('retains a real destination when stripping the menu, with the same action for a copy reader and an indexer', () => {
     const html = page(
       `<header><nav>Account | News ${book}</nav></header><footer><a href="/pages/contact-us">Contact us</a></footer>`,
@@ -37,6 +52,17 @@ describe('a next step from the site’s own navigation', () => {
     ['Check availability', '/availability', 'book'],
     ['Book now', '/reservations/', 'book'],
     ['Special requests', '/special-requests', 'quote'],
+    ['Documentation', '/docs', 'docs'],
+    ['API reference', '/docs/api-reference', 'api-reference'],
+    ['API reference', '/docs/reference', 'api-reference'],
+    ['Changelog', '/changelog', 'release-notes'],
+    ['Research', '/research', 'research'],
+    ['Technical specifications', '/specifications', 'specifications'],
+    ['Developer docs', '/docs/quickstart', 'docs'],
+    ['API docs', '/en/docs/api', 'api-reference'],
+    ['Release notes', '/docs/release-notes', 'release-notes'],
+    ['Research reports', '/research/reports', 'research'],
+    ['Data sheets', '/products/datasheets', 'specifications'],
     ['Get a library card', '/library-card', 'library-card'],
     ['Plan your visit', '/visit', 'visit'],
     ['Volunteer with us', '/volunteer', 'volunteer'],
@@ -55,6 +81,11 @@ describe('a next step from the site’s own navigation', () => {
     ).toEqual([{ label, url: home + href, kind }])
   })
   it.each([
+    ['API reference', '/api'], ['API docs', '/api/example'],
+    ['Read the docs', '/docs/private'], ['Docs', '/docs/logout'],
+    ['Developer docs', 'https://different.example/docs'], ['Docs', '/docs?token=123'],
+    ['Release notes', '/docs/release-notes#v2'], ['Product specs', '/account/specs'],
+    ['Research', '/publications/download'], ['Research', '/docs'], ['API docs', '/reports'],
     ['Help', '/checkout'], ['Get a library card', '/library-card/submit'],
     ['Volunteer', '/volunteer?commit=1'], ['Admissions', '/volunteer'],
     ['Plan your visit', 'https://another.example/visit'], ['Accessibility', '/account'],
