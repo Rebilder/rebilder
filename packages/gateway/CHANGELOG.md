@@ -2,6 +2,10 @@
 
 Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dates are the day each version reached npm.
 
+## 0.15.1 (2026-12-13)
+
+- Keep reading public links after an explanatory note in the Actions section. This lets a visitor reach a guide or booking page farther down the list. Links inside the note stay out of the navigation.
+
 ## 0.15.0 (2026-12-13)
 
 - Keep public links to documentation, API references, release notes, research and specifications in the page copy. The link text and path must match and lead to a page on the same site. A guide link never calls an API or runs an example.

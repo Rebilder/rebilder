@@ -10,6 +10,37 @@ const book = '<a href="/book"><span>Book a room</span> ↗</a>'
 const expected = { label: 'Book a room', url: home + '/book', kind: 'book' }
 
 describe('a next step from the site’s own navigation', () => {
+  it('reads links after action notes without treating the notes as additional links', () => {
+    const text = renderDocumentMarkdown({
+      url: home, title: 'Garden house', kind: 'page',
+      actions: [
+        { label: 'Example · Tour a room', url: home + '/rooms', note: 'The tour includes a sample itinerary.' },
+        { label: 'Book a room', url: home + '/book', note: '[Contact us](/contact)' },
+        { label: 'Docs', url: home + '/docs', note: 'Read the guide before you connect.' },
+        { label: 'API reference', url: home + '/docs/reference' },
+      ],
+    })
+    expect(text).toContain('\n  - The tour includes a sample itinerary.')
+    const reference = { label: 'API reference', url: home + '/docs/reference', kind: 'api-reference' }
+    for (const copy of [text, text.replaceAll('\n', '\r\n')]) {
+      expect(publicPageActions(copy, home, 'markdown')).toEqual([
+        expected, { label: 'Docs', url: home + '/docs', kind: 'docs' }, reference,
+      ])
+      expect(publicPageActions(copy, home, 'markdown', 'api-reference')).toEqual([reference])
+    }
+  })
+
+  it('only skips a single renderer note directly underneath an action', () => {
+    const start = '## Actions\n\n'
+    const label = '- [Book a room](/book)\n'
+    const note = '  - [Contact us](/contact)\n'
+    const guide = '- [Docs](/docs)'
+    expect(publicPageActions(start + note + guide, home, 'markdown')).toEqual([])
+    for (const prose of [note + note, '\n' + note, 'Details\n', '## Help\n', '  - ~~~\n', '  - ```md\n']) {
+      expect(publicPageActions(start + label + prose + guide, home, 'markdown')).toEqual([expected])
+    }
+  })
+
   it('can find a specific guide after the four links retained for a general index', () => {
     const links = [
       ['Book now', '/book'], ['Contact', '/contact'], ['Visit', '/visit'],

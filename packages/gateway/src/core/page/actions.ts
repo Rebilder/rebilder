@@ -183,6 +183,7 @@ export function navigationActions(root: PageElement, base: URL, requested?: Guid
 function markdownActions(body: string, base: URL, requested?: Guide): ActionSource[] {
   const found = collector(base, requested)
   let section = false
+  let mayHaveNote = false
   for (const line of body.slice(0, 64_000).split(/\r?\n/)) {
     // Only the front of a generated document. Ignore examples in prose and code.
     if (line.startsWith('```') || line.startsWith('~~~')) break
@@ -190,10 +191,20 @@ function markdownActions(body: string, base: URL, requested?: Guide): ActionSour
       section = true
       continue
     }
-    if (!section || !line) continue
+    if (!section) continue
+    // renderDocumentMarkdown can put one indented note under any link.
+    // The note is prose, never another destination or a code sample.
+    const isNote = mayHaveNote && line.startsWith('  - ')
+    mayHaveNote = false
+    if (isNote) {
+      if (/^  - \s*(?:```|~~~)/.test(line)) break
+      continue
+    }
+    if (!line) continue
     if (!line.startsWith('- [') || line.length > 600) break
     const close = line.indexOf('](')
     if (close < 4 || !line.endsWith(')')) continue
+    mayHaveNote = true
     found.add(line.slice(3, close), line.slice(close + 2, -1))
     if (found.links.length === 4) break
   }
