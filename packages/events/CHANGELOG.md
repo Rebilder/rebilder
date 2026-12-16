@@ -4,6 +4,13 @@ Notable changes to `@rebilder/events`. Schema changes are versioned and additive
 
 Versions 0.3.0 and 0.4.0 were never published. Their changes first reached npm in 0.5.0 and are listed there.
 
+## 0.13.0 (2026-12-16)
+
+- Export `isPersonalLookup` and `isServiceInformation` and screen personal account or order lookups out of `scrubQueryText` so private lookup prompts are excluded from recorded demand queries.
+- Export `comparableReportedValues`, `currencyDecimals`, `formatReportedValue`, `groupReportedValues`, and `ReportedValue` for currency-safe reported order and goal summaries.
+- Enforce a 256 KiB JSON payload ceiling per HTTP batch in `createHttpEventSink`, and isolate async rejections in `onError` and `waitUntil` callbacks so telemetry never interrupts serving.
+- Restrict `ClientEventV0.ref` to the external HTTP(S) origin only (no credentials, path, query, or fragment) and clarify `BookingResultV1` statuses when provider confirmation is required.
+
 ## 0.12.0 (2026-12-10)
 
 - Add the public `AvailabilitySnapshotV1` shape and strict parser for `availability.read`: services, open times as UTC instants, the business's time zone and how booking works. Snapshots reject unknown fields, slots for unknown services and slots whose length differs from the service.

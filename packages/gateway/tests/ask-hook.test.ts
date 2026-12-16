@@ -9,7 +9,7 @@
  *   internal x-rebilder-intent-* headers
  * - Agent-only search interception (humans and crawlers NEVER intercepted)
  * - Discovery Link: </ask>; rel="service-desc"; type="application/json" on
- *   negotiated markdown responses only (and omitted when unset)
+ *   all Markdown copies (omitted when unset)
  * - The opt-in invitation sentence in the markdown copy (`askInvitation`)
  */
 
@@ -302,6 +302,26 @@ describe('GatewayConfig.interceptSearch — agent-only search interception', () 
     expect(seen).toContain('gloves')
   })
 
+  it('distinguishes an intercepted search from a direct question handled by the same hook', async () => {
+    const events: RebilderEventV0[] = []
+    const cfg = config({
+      interceptSearch: true,
+      ask: async (_req, query) => askResponse({ status: 'partial' }, {
+        [INTENT_HEADER_TOOL]: 'http.ask',
+        [INTENT_HEADER_QUERY]: encodeURIComponent(query),
+      }),
+      onEvent: (event) => { events.push(event) },
+    })
+    for (const path of ['/ask?q=boots', '/catalog?s=boots']) {
+      const response = await handleRequest(makeRequest(path, CLAUDE_CODE_HEADERS), cfg)
+      expect(response?.headers.has(INTENT_HEADER_TOOL)).toBe(false)
+    }
+    expect(events.map((event) => event.request.intent_signals)).toMatchObject([
+      { tool: 'http.ask', query: 'boots' },
+      { tool: 'http.search_ask', query: 'boots', query_param: 's' },
+    ])
+  })
+
   it('NEVER intercepts humans or search crawlers (Googlebot even with Accept: text/markdown)', async () => {
     const ask = vi.fn(async () => askResponse({ status: 'answered' }))
     const cfg = config({ interceptSearch: true, ask })
@@ -334,7 +354,7 @@ describe('GatewayConfig.interceptSearch — agent-only search interception', () 
   })
 })
 
-describe('discovery Link header on negotiated markdown responses', () => {
+describe('discovery Link header on Markdown responses', () => {
   it('preserves existing Link header byte-for-byte when neither ask nor askPath is set', async () => {
     const res = await handleRequest(makeRequest(PDP_PATH, CLAUDE_CODE_HEADERS), config())
     expect(res?.headers.get('link')).toBe(`<${STORE_ORIGIN}${PDP_PATH}>; rel="canonical"`)
@@ -358,12 +378,21 @@ describe('discovery Link header on negotiated markdown responses', () => {
     )
   })
 
-  it('keeps .md URL variant Link header untouched for backward compatibility', async () => {
+  it('keeps the canonical link and adds the mounted ask address to .md copies', async () => {
+    const request = () => makeRequest(`${PDP_PATH}.md`, BROWSER_CHROME_HEADERS)
+    const canonical = `<${STORE_ORIGIN}${PDP_PATH}>; rel="canonical"`
+    const plain = await handleRequest(request(), config({ markdownUrls: true }))
+    expect(plain?.headers.get('link')).toBe(canonical)
+
     const variant = await handleRequest(
-      makeRequest(`${PDP_PATH}.md`, BROWSER_CHROME_HEADERS),
-      config({ markdownUrls: true, askPath: '/ask' }),
+      request(),
+      config({ markdownUrls: true, mountPath: '/store', askPath: '/help', askInvitation: false }),
     )
-    expect(variant?.headers.get('link')).toBe(`<${STORE_ORIGIN}${PDP_PATH}>; rel="canonical"`)
+    expect(variant?.headers.get('link')).toBe(
+      `${canonical}, </store/help>; rel="service-desc"; type="application/json"`,
+    )
+    expect(variant?.headers.get('etag')).toBe(plain?.headers.get('etag'))
+    expect(await variant?.text()).toBe(await plain?.text())
   })
 })
 
@@ -449,8 +478,9 @@ describe('config.askInvitation — the sentence in the markdown copy', () => {
       config({ markdownUrls: true, askPath: '/ask', askInvitation: true }),
     )
     expect(await variant?.text()).toContain(INVITATION)
-    // Its headers stay as they were.
-    expect(variant?.headers.get('link')).toBe(`<${STORE_ORIGIN}${PDP_PATH}>; rel="canonical"`)
+    expect(variant?.headers.get('link')).toBe(
+      `<${STORE_ORIGIN}${PDP_PATH}>; rel="canonical", </ask>; rel="service-desc"; type="application/json"`,
+    )
   })
 
   it('places the sentence after the title and its summary quote', () => {

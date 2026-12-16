@@ -33,12 +33,18 @@ npm run check:site
 
 Enter the key only at Wrangler’s secret prompt. Use a fresh directory for each site. The setup command won't overwrite a previous config.
 
+## Offer the site’s MCP server
+
+The Worker leaves an existing `/mcp` route alone by default. If that address is free and you want to offer MCP, set the text variable `REBILDER_MCP` to `true` or add `--mcp` to the setup command. Use the site’s own key. The Worker sends MCP requests to the Rebilder service for this site. A connected client can use `ask_business` and any additional tools your site has enabled, including booking tools where applicable. Check those settings first.
+
+Give the client `https://www.example.com/mcp` with your own hostname. The question page and the Worker’s `/llms.txt` name that address. An existing site-owned `/llms.txt` still wins, so add the address there yourself if needed. Set `REBILDER_MCP` to `false` to return the route to your origin while keeping Ask.
+
 ## Check the result
 
 - Open the homepage in a browser and check that the original page loads.
 - In a new chat with web access, ask “Open https://www.example.com/ and tell me what I can do there. Show me the source and one link I can use.” Replace the example address with yours. A chat may answer from a cached copy or skip the web.
 - Open `https://www.example.com/ask?q=What+can+I+do+here%3F` using your own domain and chosen path. Look for an answer with a source. Edit the question and try another one. The form works without JavaScript. Questions appear in the address, so keep private details out.
-- Add `&format=md` to compare the text a chat can read. The first question may start indexing. Check the pages in Console if no source is available yet. The command `npm run check:site` checks the public homepage and the same question as data, text and a browser page. It never submits a booking or a contact form.
+- Add `&format=md` to compare the text a chat can read. The first question may start indexing. Check the pages in Console if no source is available yet. The command `npm run check:site` checks the public homepage and the same question as data, text and a browser page. With MCP enabled, it also lists tools and asks the same public question over MCP to check that the answers share a source. It never submits a booking or a contact form.
 
 ## What the Worker sends
 
@@ -54,6 +60,6 @@ Visit reporting is off by default. To enable assistant visit reporting, set `REB
 
 ## Turn it off
 
-Remove the Worker route in Cloudflare to return traffic directly to the origin. Removing just the secret turns off the question service and visit reporting. The Worker makes no edits to your website or catalog.
+Remove the Worker route in Cloudflare to return traffic directly to the origin. Removing just the secret turns off Ask, MCP and visit reporting. The Worker makes no edits to your website or catalog.
 
 The Worker and gateway use the Apache License 2.0. The ZIP includes the license and source for the Worker. The [gateway source](https://github.com/rebilder/rebilder) is public.

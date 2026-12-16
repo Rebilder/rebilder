@@ -217,6 +217,15 @@ describe('config.pages: the copy', () => {
     expect(res!.headers.get('link')).toContain('rel="service-desc"')
   })
 
+  it('names the configured ask address on a .md copy made from a page', async () => {
+    const { fetch } = pageFetch()
+    const { config: cfg } = config({ pages: { fetch }, markdownUrls: true, askPath: '/help' })
+    const res = await handleRequest(makeRequest(`${PAGE_PATH}.md`, BROWSER_CHROME_HEADERS), cfg)
+    expect(res?.headers.get('link')).toBe(
+      `<${PAGE_URL}>; rel="canonical", </help>; rel="service-desc"; type="application/json"`,
+    )
+  })
+
   it('answers the .md address of a page too, for anyone', async () => {
     const { fetch, requests } = pageFetch()
     const { config: cfg, events } = config({ pages: { fetch }, markdownUrls: true })

@@ -1,3 +1,4 @@
+import { isPersonalLookup } from './personal-lookup'
 import { capabilitySignals, type CapabilityId, type ActionStatus } from './capabilities'
 /**
  * Intent-signal extraction — the shared, zero-dependency implementation every
@@ -96,6 +97,7 @@ export function scrubQueryText(raw: string): string | null {
   const digitsJoined = collapsed.replace(/[\s().+-]/g, '')
   if (LONG_DIGIT_RUN.test(digitsJoined)) return null
   if (TOKEN_LIKE.test(collapsed)) return null
+  if (isPersonalLookup(collapsed)) return null
   return collapsed
 }
 

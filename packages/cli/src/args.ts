@@ -234,6 +234,12 @@ export function parseCommandLine(argv: readonly string[]): ParseResult {
       `--fail-on-blocking is only supported by \`docs-check\`. Use \`rebilder check --fail-on <grade>\` for ARS grading.`,
     )
   }
+  if (values.concurrency !== undefined && name !== 'check') {
+    throw new UsageError(`--concurrency is only supported by \`check\`.`)
+  }
+  if (values.framework !== undefined && name !== 'init') {
+    throw new UsageError(`--framework is only supported by \`init\`.`)
+  }
 
   if (values.json === true && values.format !== undefined && values.format !== 'json') {
     throw new UsageError(`--json cannot be combined with --format ${values.format}.`)
@@ -309,7 +315,7 @@ export function parseCommandLine(argv: readonly string[]): ParseResult {
         command: {
           name: 'diff',
           url,
-          format: asFormat(values.format, 'pretty'),
+          format: resolvedFormat,
           out,
           allowPrivate,
           allowHttp,
@@ -322,13 +328,24 @@ export function parseCommandLine(argv: readonly string[]): ParseResult {
           `init takes no positional arguments (received "${rest[0]}"). Use --framework to override detection.`,
         )
       }
+      if (values['fail-on'] !== undefined) {
+        throw new UsageError('--fail-on is not supported by `init`. Use `rebilder check --fail-on`.')
+      }
+      if (allowPrivate || allowHttp) {
+        throw new UsageError('--allow-private and --allow-http are not supported by `init`.')
+      }
+      if (resolvedFormat === 'junit') {
+        throw new UsageError(
+          '--format junit reports observations about a page; `init` makes none. Use pretty, json or markdown.',
+        )
+      }
       return {
         kind: 'command',
         command: {
           name: 'init',
           framework: values.framework ?? null,
           out,
-          format: asFormat(values.format, 'pretty'),
+          format: resolvedFormat,
         },
       }
     }
@@ -337,6 +354,19 @@ export function parseCommandLine(argv: readonly string[]): ParseResult {
         throw new UsageError('badge needs a domain. Usage: rebilder badge <domain>')
       }
       if (rest.length > 1) throw new UsageError('badge takes exactly one domain.')
+      if (values['fail-on'] !== undefined) {
+        throw new UsageError(
+          '--fail-on is not supported by `badge`. Use `rebilder check --fail-on`.',
+        )
+      }
+      if (allowPrivate || allowHttp) {
+        throw new UsageError('--allow-private and --allow-http are not supported by `badge`.')
+      }
+      if (resolvedFormat === 'junit') {
+        throw new UsageError(
+          '--format junit reports observations about a page; `badge` makes none. Use pretty, json or markdown.',
+        )
+      }
       const domain = rest[0]
       if (domain === undefined) throw new UsageError('badge needs a domain.')
       return {
@@ -344,7 +374,7 @@ export function parseCommandLine(argv: readonly string[]): ParseResult {
         command: {
           name: 'badge',
           domain: normalizeDomain(domain),
-          format: asFormat(values.format, 'pretty'),
+          format: resolvedFormat,
           out,
         },
       }

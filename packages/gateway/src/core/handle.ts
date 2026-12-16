@@ -54,6 +54,7 @@ import {
   llmsTxtResponse,
   siteAgentAddresses,
   siteLlmsTxt,
+  withCheckoutLink,
 } from './discovery'
 import { isHomePageRead, openingFor, withOpening } from './opening'
 import { buildEvent, emitEvent, ownRequestMark } from './events'
@@ -61,7 +62,12 @@ import { markdownVariantPage } from './markdown-urls'
 import { labelMarkdownFor } from './media-type'
 import { isMissingPage, markdownNotFoundResponse } from './not-found'
 import { isOwnPageRead, isPageRead, pagesOptions, resolvePage, type PageRuntime } from './pages'
-import { markdownResponse, renderPageMarkdown, resolveMarkdownWithSource } from './render'
+import {
+  applyConditionalMarkdown,
+  markdownResponse,
+  renderPageMarkdown,
+  resolveMarkdownWithSource,
+} from './render'
 import {
   applyVerification,
   stampVerification,
@@ -111,7 +117,9 @@ export async function handleRequest(
   runtime?: GatewayRuntime,
 ): Promise<Response | null> {
   const response = await handleUnlabeled(req, config, runtime)
-  return response === null ? null : labelMarkdownFor(req.headers.get('accept'), response)
+  return response === null
+    ? null
+    : applyConditionalMarkdown(req, labelMarkdownFor(req.headers.get('accept'), response))
 }
 
 async function handleUnlabeled(
@@ -129,17 +137,15 @@ async function handleUnlabeled(
   const askRoute =
     isAskRequest(req, reqUrl, config) || isConnectAtDefaultAskPath(req, reqUrl, config)
   // The ask address as the public site serves it, for the `service-desc` link.
-  const askDiscovery = advertisedAskPath(config)
+  const askPath = advertisedAskPath(config)
+  const discovery = askPath === undefined ? {} : { askPath }
   const userAgent = req.headers.get('user-agent')
   // Rebilder's page reader reads pages to answer at /ask; the line that
   // points at /ask is not part of any page's facts.
+  // This copy varies by User-Agent. Every path serving it must disable shared caching.
   const readerRead = ownRequestMark(userAgent).siteIndex
   const invitation = readerRead ? undefined : askInvitation(config, reqUrl)
   const homePageRead = isHomePageRead(req)
-  // The reader's copy is chosen by its User-Agent, which no shared cache keys
-  // on (they key on Accept at most), so it must never be stored by one: it
-  // would replace the copy every other agent gets.
-  const readerNoStore = readerRead ? { privateNoStore: true } : {}
   // A request that says it is a gateway's read of a page (config.pages).
   const pageRead = pagesOptions(config) !== null && isPageRead(req)
 
@@ -431,7 +437,7 @@ async function handleUnlabeled(
     if (response !== null) {
       const askIntent = readAndStripAskIntent(response, query, 'ask')
       emit('protocol', 'not-applicable', undefined, askIntent)
-      return response
+      return query && !req.headers.has(CONNECT_HEADER) ? withCheckoutLink(response, addresses) : response
     }
     emit('protocol', 'not-applicable', undefined, buildAskIntent(query, 'ask'))
     return null
@@ -462,7 +468,7 @@ async function handleUnlabeled(
           ),
           page.href,
           variant.profile,
-          readerNoStore,
+          { privateNoStore: readerRead, ...discovery },
         )
       }
       const copy = await pageCopy(page, req, config, runtime)
@@ -476,7 +482,11 @@ async function handleUnlabeled(
           ),
           page.href,
           copy.rendering.profile,
-          { privateNoStore: copy.privateNoStore || readerRead, noindex: copy.noindex },
+          {
+            privateNoStore: copy.privateNoStore || readerRead,
+            noindex: copy.noindex,
+            ...discovery,
+          },
         )
       }
     }
@@ -555,7 +565,7 @@ async function handleUnlabeled(
         {
           privateNoStore: copy.privateNoStore || !detection.acceptsMarkdown || readerRead,
           noindex: copy.noindex,
-          ...(askDiscovery !== undefined ? { askPath: askDiscovery } : {}),
+          ...discovery,
         },
       )
     }
@@ -593,7 +603,7 @@ async function handleUnlabeled(
     resolution.profile,
     {
       privateNoStore: !detection.acceptsMarkdown || readerRead,
-      ...(askDiscovery !== undefined ? { askPath: askDiscovery } : {}),
+      ...discovery,
     },
   )
 }

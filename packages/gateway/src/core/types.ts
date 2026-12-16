@@ -172,7 +172,15 @@ export interface GatewayConfig {
    * merchant's own PSP rails — neither this SDK nor @rebilder/protocols ever
    * holds, moves, or custodies funds.
    */
-  protocols?: (req: Request) => Promise<Response | null>
+  protocols?: ((req: Request) => Promise<Response | null>) & {
+    checkoutDiscovery?: () => { storeId: string; requireVerified: boolean } | null
+  }
+  /**
+   * For separately mounted UCP handlers, report the current store's live
+   * capability. Return null on withdrawal. Set false to suppress discovery
+   * even when a protocol handler supplies it. Never return payment URLs.
+   */
+  checkoutDiscovery?: false | (() => { storeId: string; requireVerified: boolean } | null)
   /**
    * Optional Web Bot Auth verification for the protocol path. When set and a
    * request classifies onto `'protocol'` with a wired `protocols` hook, the
@@ -293,7 +301,7 @@ export interface GatewayConfig {
   /**
    * Path served by `config.ask` and advertised via
    * `Link: <askPath>; rel="service-desc"; type="application/json"` on
-   * negotiated markdown responses. Default `'/ask'`. Setting `askPath` alone
+   * each Markdown copy. Default `'/ask'`. Setting `askPath` alone
    * (e.g. when `/ask` is mounted directly as a framework route) advertises the
    * discovery header without intercepting the route in middleware.
    */

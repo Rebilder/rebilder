@@ -43,8 +43,8 @@ export interface HttpEventSinkOptions {
   /**
    * Called whenever an event or batch is dropped (invalid event, transport
    * failure after retry, 4xx rejection, queue overflow, emit after close).
-   * Default logs via `console.warn`. Errors thrown by the callback itself are
-   * swallowed — the sink never rethrows into the caller.
+   * Default logs via `console.warn`. Synchronous errors and rejected promises
+   * from this callback never interrupt serving or trigger a second report.
    */
   onError?: (err: unknown) => void
 }
@@ -62,6 +62,8 @@ export interface EventSink {
 const QUEUE_CAP = 1000
 /** Maximum events per POST matching POST /v1/events MAX_BATCH (500). */
 const MAX_HTTP_BATCH = 500
+/** Includes the JSON envelope, separators and escaped UTF-8 values. */
+const MAX_BODY_BYTES = 262_144
 /** Default per-request fetch timeout so a stalled socket cannot wedge flush(). */
 const DEFAULT_TIMEOUT_MS = 5000
 /** One retry after this delay for network errors / 5xx; then the batch is dropped. */
@@ -69,6 +71,12 @@ const RETRY_DELAY_MS = 500
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+// A callback typed as returning void can still be async. Observe failures
+// without waiting for a logger or an edge host to finish its own work.
+function containRejection(result: unknown): void {
+  if (result !== undefined) void Promise.resolve(result).catch(() => {})
 }
 
 function cancelBody(response: Response): void {
@@ -112,7 +120,7 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
 
   function report(err: unknown): void {
     try {
-      onError(err)
+      containRejection(onError(err))
     } catch {
       /* the sink never rethrows into the caller */
     }
@@ -121,7 +129,7 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
   function keepAlive(promise: Promise<unknown>): void {
     if (options.waitUntil === undefined) return
     try {
-      options.waitUntil(promise)
+      containRejection(options.waitUntil(promise))
     } catch {
       /* waitUntil must never break serving */
     }
@@ -143,14 +151,8 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
   }
 
   /** Sends one HTTP chunk (<= MAX_HTTP_BATCH). Never throws: every failure ends in report() + drop. */
-  async function sendChunk(batch: RebilderEventV0[]): Promise<void> {
-    let body: string
-    try {
-      body = JSON.stringify({ events: batch })
-    } catch (err) {
-      report(new Error(`event batch dropped (${batch.length} events): unserializable: ${String(err)}`))
-      return
-    }
+  async function sendChunk(batch: string[]): Promise<void> {
+    const body = `{"events":[${batch.join(',')}]}`
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt > 0) await delay(RETRY_DELAY_MS)
       let response: Response
@@ -198,9 +200,35 @@ export function createHttpEventSink(options: HttpEventSinkOptions): EventSink {
   }
 
   async function sendBatch(batch: RebilderEventV0[]): Promise<void> {
-    for (let i = 0; i < batch.length; i += MAX_HTTP_BATCH) {
-      await sendChunk(batch.slice(i, i + MAX_HTTP_BATCH))
+    const encoder = new TextEncoder()
+    const envelope = '{"events":[]}'.length
+    let bytes = envelope
+    let chunk: string[] = []
+    for (const event of batch) {
+      let encoded: string | undefined
+      try {
+        encoded = JSON.stringify(event)
+      } catch {
+        // A circular reference or a BigInt should not discard its neighbors.
+      }
+      if (encoded === undefined) {
+        report(new Error('event dropped: unserializable'))
+        continue
+      }
+      const size = encoder.encode(encoded).byteLength
+      if (size + envelope > MAX_BODY_BYTES) {
+        report(new Error(`event dropped: exceeds the ${MAX_BODY_BYTES}-byte ingest limit`))
+        continue
+      }
+      if (chunk.length && (chunk.length === MAX_HTTP_BATCH || bytes + 1 + size > MAX_BODY_BYTES)) {
+        await sendChunk(chunk)
+        chunk = []
+        bytes = envelope
+      }
+      bytes += size + (chunk.length ? 1 : 0)
+      chunk.push(encoded)
     }
+    if (chunk.length) await sendChunk(chunk)
   }
 
   function flush(): Promise<void> {

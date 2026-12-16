@@ -33,6 +33,13 @@ function fixture(overrides: Env = {}, status = 200) {
         })
       return new Response(serviceReply, { status, headers: { 'content-type': 'text/plain' } })
     }
+    if (request.url === api + '/v1/mcp') {
+      const { id, method } = await request.clone().json()
+      const result = method === 'tools/list'
+        ? { tools: [{ name: 'ask_business' }] }
+        : { content: [{ type: 'text', text: serviceReply }] }
+      return Response.json({ jsonrpc: '2.0', id, result })
+    }
     if (request.url === api + '/v1/events') return new Response(null, { status: 204 })
     return new Response(html, { headers: { 'content-type': 'text/html' } })
   })
@@ -128,6 +135,46 @@ describe('on a proxied website', () => {
     }
   })
 
+  it('passes /ask straight to the origin untouched when REBILDER_ASK_PATH is customized (--keep-ask)', async () => {
+    for (const [reqPath, init] of [
+      ['/ask', { headers: chat }],
+      ['/ask?q=What+do+you+offer%3F&format=md', { headers: chat }],
+      [
+        '/ask?token=private',
+        { headers: { ...chat, authorization: 'Bearer visitor', cookie: 'session=private' } },
+      ],
+      [
+        '/ask',
+        {
+          method: 'POST',
+          headers: { ...chat, 'content-type': 'application/x-www-form-urlencoded', cookie: 'session=private' },
+          body: 'question=hours',
+        },
+      ],
+    ] as const) {
+      const { read, requests, pending } = fixture({
+        REBILDER_ASK_PATH: '/ask-this-site',
+        REBILDER_STORE_ID: 'store-a',
+        REBILDER_REPORT_VISITS: 'true',
+      })
+      const response = await read(reqPath, init)
+      await Promise.all(pending)
+      expect(await response.text()).toBe(html)
+      expect(response.headers.get('link')).toBeNull()
+      expect(response.headers.get('vary')).toBeNull()
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.url).toBe(site + reqPath)
+      expect(pending).toHaveLength(0)
+      if ('body' in init) expect(await requests[0]?.text()).toBe('question=hours')
+      if ('authorization' in init.headers) {
+        expect(requests[0]?.headers.get('authorization')).toBe('Bearer visitor')
+      }
+      if ('cookie' in init.headers) {
+        expect(requests[0]?.headers.get('cookie')).toBe('session=private')
+      }
+    }
+  })
+
   it('does not lose the original site to a disabled or mismatched Worker', async () => {
     for (const address of [
       'https://other.example/ask?q=hello',
@@ -200,5 +247,66 @@ describe('on a proxied website', () => {
     expect(await failed.text()).not.toContain(serviceReply)
     expect(await (await read('/', { headers: { accept: 'text/html' } })).text()).toBe(html)
     expect(await (await read('/')).text()).toContain('$220')
+  })
+})
+
+describe('optional MCP on the Worker', () => {
+  const request = {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      authorization: 'Bearer private',
+      cookie: 'visitor=private',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  }
+
+  it('publishes only the connected path and keeps visitor credentials out of MCP', async () => {
+    const { read, requests } = fixture({ REBILDER_MCP: 'true', REBILDER_ASK_PATH: '/ask-this-site' })
+    const directory = await (await read('/llms.txt')).text()
+    expect(directory).toContain(site + '/mcp')
+    expect(directory).toContain(site + '/ask-this-site?q=')
+    expect(await (await read('/ask-this-site')).text()).toContain(site + '/mcp')
+    requests.length = 0
+    for (const method of ['GET', 'DELETE']) {
+      const response = await read('/mcp', { method })
+      expect(response.status).toBe(405)
+      expect(response.headers.get('allow')).toBe('POST')
+    }
+    const list = await read('/mcp', request)
+    expect(list.headers.get('cache-control')).toContain('no-store')
+    expect((await list.json()).result.tools).toEqual([{ name: 'ask_business' }])
+    expect(requests).toHaveLength(1)
+    const sent = requests[0]!
+    expect(sent.url).toBe(api + '/v1/mcp')
+    expect(sent.headers.get('authorization')).toBe('Bearer ' + key)
+    expect(sent.headers.has('cookie')).toBe(false)
+    expect(await sent.text()).toBe(request.body)
+  })
+
+  it('leaves existing site routes and unrelated requests untouched', async () => {
+    for (const [env, path] of [
+      [{}, '/mcp'],
+      [{ REBILDER_MCP: 'false' }, '/mcp'],
+      [{ REBILDER_MCP: 'true', REBILDER_API_KEY: '' }, '/mcp'],
+      [{ REBILDER_MCP: 'true', REBILDER_ASK_PATH: '/cart' }, '/mcp'],
+      [{ REBILDER_MCP: 'true' }, '/mcp?signature=private'],
+      [{ REBILDER_MCP: 'true' }, '/other'],
+    ] as const) {
+      const { read, requests } = fixture(env)
+      expect(await (await read(path, request)).text()).toBe(html)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.url).toBe(site + path)
+      expect(requests[0]?.headers.get('authorization')).toBe('Bearer private')
+      if (path === '/mcp') expect(await (await read('/llms.txt')).text()).not.toContain(site + '/mcp')
+    }
+  })
+
+  it('changes discovery immediately when the owner switches MCP off', async () => {
+    const directory = async (value: string) =>
+      (await fixture({ REBILDER_MCP: value }).read('/llms.txt')).text()
+    expect(await directory('true')).toContain(site + '/mcp')
+    expect(await directory('false')).not.toContain(site + '/mcp')
   })
 })

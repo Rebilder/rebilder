@@ -31,6 +31,15 @@ export type {
 // Structural runtime validation.
 export { EVENTS_SCHEMA_VERSION, validateEventV0, assertEventV0 } from './validate'
 
+// Reported order and goal values, shared by Console and weekly summaries.
+export {
+  comparableReportedValues,
+  currencyDecimals,
+  formatReportedValue,
+  groupReportedValues,
+} from './reported-values'
+export type { ReportedValue } from './reported-values'
+
 // Intent-signal extraction (v0.4 + additive v0.5 ask signals) — the shared
 // implementation every emitter uses to populate request.intent_signals with
 // the well-known keys.
@@ -140,3 +149,5 @@ export type {
   MerchantShareResponseV1,
   MerchantShareDeletionConfirmV1,
 } from './merchant-share'
+
+export { isPersonalLookup, isServiceInformation } from './personal-lookup'

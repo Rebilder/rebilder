@@ -25,7 +25,7 @@ result. See [the contract below](#zero-telemetry).
 1. Choose an important product, service or location page and run `npx rebilder check <url>`.
 2. Read **Your next steps** before the technical detail. Missing core facts are heuristic observations from this capture, so check your page and business records before changing them.
 3. Share the report with `npx rebilder check <url> --format markdown --out review.md`. The report includes recommended work and the evidence behind the score.
-4. To give every page a Markdown copy, run `npx rebilder init` in your project. It writes the configuration for your framework; your developer reviews it, mounts it and deploys.
+4. To offer Markdown at this address, run `npx rebilder init` in your project. Have your developer review, mount and deploy the generated configuration.
 5. After the website changes, rerun the check and use `npx rebilder diff <url>` to compare customer and assistant responses.
 
 The report helps you improve the captured page. Connect current business records when adding prices, service areas and policies, then verify the updated response.
@@ -107,8 +107,9 @@ differ in the `Accept` header **and in nothing else**, plus `/robots.txt`,
 `/llms.txt` and `/.well-known/ucp` per origin. When the page does not send a
 Markdown copy but links one on the same site, it fetches that one copy too. A
 copy that loads earns part of the Markdown check. Nothing else is requested;
-there is no guessing at `/sitemap.xml` or `/mcp`. `robots.txt` is fetched first
-and obeyed.
+there is no guessing at `/sitemap.xml` or `/mcp`. By default, the CLI reads
+`robots.txt` first and respects rules for `rebilder-ars`. With
+`--allow-private`, it can read paths that block the scanner.
 
 Same User-Agent on both probes, because that is what makes the parity check
 meaningful and what stops a correctly installed gateway (which negotiates on
@@ -128,7 +129,7 @@ page kind: product (high confidence, heuristic)
 Your next steps
   • The expected core business details were detected (heuristic). Review their accuracy against your current products, services and policies.
   • Start with: Serve a machine representation on Accept negotiation. Return Markdown, plain text or JSON with a matching Content-Type when the request asks for one, and keep the same URL. This is the single largest recoverable block in ARS, and it is also what makes Vary: Accept and the substance-parity check scoreable at all.
-  • To give every page a Markdown copy, run rebilder init in your project. Review the generated configuration and deploy.
+  • To offer Markdown at this address, run rebilder init in your project. Review the configuration, mount it and verify this page after deployment.
   • After updating your site, run rebilder check <url> again. Export --format markdown --out review.md to share the findings with your team.
   • This scan measures page readability; it does not measure customer demand, AI recommendations or sales.
 
@@ -279,7 +280,7 @@ instead of 91,226.
 | `--out <file>`                           | write the same rendering to a file (stdout still prints)                |
 | `--concurrency <n>`                      | URLs in flight; default 1, max 8                                        |
 | `--allow-http`                           | permit plain `http` targets                                             |
-| `--allow-private`                        | permit private, loopback and link-local targets; implies `--allow-http` |
+| `--allow-private`                        | allow private, loopback and link-local targets. Implies `--allow-http`   |
 
 `--concurrency` is capped at 8 because the probe's politeness limiter allows at
 most 1 in-flight request per host and 2 globally regardless. A larger number
@@ -365,7 +366,7 @@ page we never scored is an `<error>`.
       <property name="notice" value="ARS measures format and retrievability. It does not measure whether the facts are true, or whether any assistant cites this page."/>
       <property name="url" value="https://basecamp-supply.example/products/alpine-trail-pack-28l"/>
       <property name="generatedAt" value="2026-08-05T00:00:00.000Z"/>
-      <property name="tool" value="rebilder 0.8.0"/>
+      <property name="tool" value="rebilder 0.9.0"/>
       <property name="specVersion" value="0.3.0"/>
       <property name="rulesetHash" value="1d07a1223b3460c3b4d37669c0970d67e9f7e60f121d861201e73dafc9b544b0"/>
       <property name="corpusHash" value="e88662472394316deb404ff02cde136b26a08a54439c52dcd299d80bc8fd9f9e"/>
@@ -399,14 +400,28 @@ Remix, Hono, Bun, Deno, Netlify and Vercel, and otherwise scaffolds the
 framework-neutral `fetch` middleware. `--framework <name>` overrides detection.
 It makes no network request and reads nothing outside the working directory.
 
+For hosted answers and visit reports, give the server access to
+`REBILDER_API_KEY` and `REBILDER_STORE_ID`. Keep the key out of client code.
+
+- **Cloudflare Workers** — Use a Worker secret for the key and a text binding
+  for the store ID. Run `npx wrangler types` to include the runtime types.
+  The Worker sends each event in the background with `waitUntil`.
+- **Deno** — Add `--allow-env=REBILDER_API_KEY,REBILDER_STORE_ID` and include
+  `api.rebilder.com` in the network permissions for your server. Without
+  environment access, the gateway still serves page copies.
+- **Netlify Edge Functions** — Set both variables in the environment available
+  to your edge function. The config reads them through `Netlify.env`.
+
 Each scaffold links its full guide on
 [rebilder.com/docs/adapters](https://rebilder.com/docs/adapters/frameworks).
 
-The config sets `pages: true`, so every page gets a Markdown copy made from the
-page your site already serves. Set your store id, mount the snippet and deploy.
-Add a resolver under `sources` for a page whose copy should say more than the
-page does: every value it states comes from the fields you return. The gateway
-never invents one. The Shopify scaffold has no `pages` line.
+With `pages: true`, the gateway makes Markdown from the HTML your site serves.
+A page needs a title and at least 80 characters of content in that HTML.
+If a page is too short or its text only loads after JavaScript runs, the
+gateway can leave the original HTML in place. Add a resolver under `sources`
+to supply the facts for that page. The Shopify setup uses resolvers and
+omits `pages`. Set your store ID, mount the configuration and deploy. Run
+`npx rebilder diff <url>` for each important page and compare the responses.
 
 Reporting is wired in. The generated config sends agent visits to your
 Rebilder Console from your own server once you install `@rebilder/events` and
@@ -417,13 +432,21 @@ the key, the config sends nothing. `init` itself still makes no request.
 Answers are wired in too. With the same key set, your site answers questions
 at `/ask` from its own pages, with the page each answer came from, and at
 `/mcp` for agents that connect over MCP. Rebilder reads the pages once your
-site confirms the connection, and keeps its copy current. Remove the `ask` line
-to leave it off. The Shopify scaffold has no `ask` line. See
+site confirms the connection, and keeps its copy current. Remove the `ask` and `mcp`
+lines to leave answers off. The Shopify scaffold has no `ask` line. See
 [rebilder.com/docs/ask](https://rebilder.com/docs/ask).
 
-The generated config sets `llmsTxt: true`, which serves `/llms.txt` and links
-every HTML page to it. It tells agents where to ask your site and how to read
-any page as Markdown. It also sets `mcp: true`, which forwards `/mcp` to the
+If `init` finds a page or handler for `/ask`, such as `app/ask/page.tsx` or
+`server/routes/ask.post.ts`, it leaves Ask and MCP forwarding off. Your
+existing route keeps working when you add a key for reporting. To enable
+answers, choose an unused address and follow the comments in the generated
+file. Check routes written in code, rewrites and dynamic routes yourself.
+For example, if an Express handler owns `/ask`, add `askPath: '/ask-this-site'`
+beside `ask` after checking that the new address is free.
+
+By default the config sets `llmsTxt: true`, which serves `/llms.txt` with
+instructions for reading pages as Markdown. It lists Ask when enabled.
+With Ask, the default `mcp: true` forwards `/mcp` to the
 MCP server Rebilder runs for your site. `init` looks for a file or route your
 project already has at either address, such as `public/llms.txt`,
 `app/llms.txt/route.ts` or `app/mcp/route.ts`, and for a package that runs an
@@ -492,6 +515,12 @@ every source file to assert the same thing, because a lint rule can be disabled
 inline and that inline disable is precisely the diff worth failing a test over.
 
 ### `--allow-private`
+
+Use this flag only on sites you own or have permission to test. For `check`,
+`diff` and `docs-check`, it treats every target in the invocation as your own,
+including public addresses. The CLI still reads `robots.txt`, but it can fetch
+paths that block `rebilder-ars`. Run a separate public
+check without the flag to see what the scanner can reach.
 
 Private, loopback and link-local targets are unlocked by a **separate entry
 point** in `@rebilder/agent-readability` that throws at import time unless the

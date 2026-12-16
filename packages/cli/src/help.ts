@@ -61,13 +61,20 @@ ${TELEMETRY_LINES.map((line) => `  ${line}`).join('\n')}
   Spec: https://rebilder.com/spec/ars   Crawler policy: https://rebilder.com/bots
 `
 
+const PROBE_PERMISSION = `  By default, the CLI checks robots.txt first and respects rules for rebilder-ars.
+  Use --allow-private only on sites you own or have permission to test.
+  It treats every target in this run as your own and can read paths that
+  robots.txt blocks for rebilder-ars. A local result can differ from a public check.`
+
 const CHECK = `rebilder check <url...>
 
   Probes each URL twice — an agent request and a browser control that differ in
   the Accept header and in nothing else — plus /robots.txt, /llms.txt and
   /.well-known/ucp per origin. When the page does not send a Markdown copy but
   links one on the same site, that one copy is fetched too. Nothing else is
-  requested. robots.txt is fetched first and obeyed.
+  requested.
+
+${PROBE_PERMISSION}
 
 OPTIONS
   --format ${FORMATS.join('|')}   default pretty
@@ -104,6 +111,8 @@ OPTIONS
   --format ${FORMATS.join('|')}   default pretty
   --out <file>                         write the same rendering to a file
   --allow-http, --allow-private        as \`check\`
+
+${PROBE_PERMISSION}
 `
 
 const INIT = `rebilder init
@@ -119,11 +128,11 @@ OPTIONS
   --out <file>                         write the scaffold to a file
   --format ${FORMATS.join('|')}        junit is refused: init makes no observations
 
-  The config gives every page a Markdown copy, made from the page your site
-  already serves (pages: true). Set your store id, mount the snippet and deploy.
-  Add a resolver under sources for a page whose copy should say more than the
-  page does: every value it states comes from the fields you return, and the
-  gateway never invents one.
+  With pages: true, the gateway makes Markdown from the HTML your site serves.
+  A page needs a title and at least 80 characters of content in that HTML.
+  If JavaScript loads the text later, add a resolver under sources. The
+  Shopify setup uses your sources instead of pages. After you mount the
+  configuration, run rebilder diff <url> for each important page.
 `
 
 const BADGE = `rebilder badge <domain>
@@ -163,6 +172,8 @@ OPTIONS
   --allow-private                      permit private, loopback and link-local
                                        targets (per-invocation opt-in, implies
                                        --allow-http)
+
+${PROBE_PERMISSION}
 `
 
 const TOPICS: Record<CommandName, string> = {

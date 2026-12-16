@@ -34,7 +34,7 @@
  * ```
  */
 
-import { askInvitation, discoveryOrigin, withAskInvitation } from '../../core/ask'
+import { advertisedAskPath, askInvitation, discoveryOrigin, withAskInvitation } from '../../core/ask'
 import { isHomePageRead, openingFor, withOpening } from '../../core/opening'
 import { classifyRequest } from '../../core/classify'
 import { buildEvent, emitEvent, ownRequestMark } from '../../core/events'
@@ -44,7 +44,11 @@ import { askThisSiteSection, LLMS_TXT_TYPE, siteAgentAddresses } from '../../cor
 import { jsonErrorResponse, stripPathPrefix } from '../../core/http'
 import { composeLlmsTxt, type LlmsTxtOptions } from '../../core/llms-txt'
 import { markdownAlternate, withNegotiationHeaders } from '../../core/negotiation'
-import { markdownResponse, resolveMarkdownWithSource } from '../../core/render'
+import {
+  applyConditionalMarkdown,
+  markdownResponse,
+  resolveMarkdownWithSource,
+} from '../../core/render'
 import { labelMarkdownFor, PLAIN_TEXT_CONTENT_TYPE } from '../../core/media-type'
 import { generateSitemapMd, type SitemapMdOptions } from '../../core/sitemap-md'
 import { applyVerification, verifyProtocolRequest } from '../../core/verification'
@@ -222,22 +226,26 @@ export function createGatewayRouteHandler(
     }
     const userAgent = req.headers.get('user-agent')
     const readerRead = ownRequestMark(userAgent).siteIndex
+    const askPath = advertisedAskPath(config)
     // Labelled text/markdown only for a reader that names it, as
     // `handleRequest` labels its copies (core/media-type.ts).
-    return labelMarkdownFor(
-      req.headers.get('accept'),
-      markdownResponse(
-        withOpening(
-          withAskInvitation(
-            resolution.markdown,
-            readerRead ? undefined : askInvitation(config, url),
+    return applyConditionalMarkdown(
+      req,
+      labelMarkdownFor(
+        req.headers.get('accept'),
+        markdownResponse(
+          withOpening(
+            withAskInvitation(
+              resolution.markdown,
+              readerRead ? undefined : askInvitation(config, url),
+            ),
+            openingFor(config, url, userAgent, isHomePageRead(req)),
           ),
-          openingFor(config, url, userAgent, isHomePageRead(req)),
+          undefined,
+          resolution.profile,
+          // The reader's copy differs by User-Agent, so no shared cache may keep it.
+          { privateNoStore: readerRead, ...(askPath === undefined ? {} : { askPath }) },
         ),
-        undefined,
-        resolution.profile,
-        // The reader's copy differs by User-Agent, so no shared cache may keep it.
-        readerRead ? { privateNoStore: true } : undefined,
       ),
     )
   }

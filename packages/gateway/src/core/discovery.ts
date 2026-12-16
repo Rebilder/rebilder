@@ -56,6 +56,8 @@ export interface SiteAgentAddresses {
   ask?: string
   /** The MCP server, safe to write into markdown. Absent when none is named. */
   mcp?: string
+  /** The site's read-only UCP description, never a cart or payment URL. */
+  checkout?: { discovery: string; requireVerified: boolean }
   /** llms.txt. Absent when the gateway does not serve it. */
   llmsTxt?: string
   /**
@@ -104,17 +106,72 @@ export function llmsTxtRecordedUrl(config: GatewayConfig, url: URL): string | un
   return `${servedOrigin(config, url)}${resolveMountPath(config.mountPath)}${LLMS_TXT_PATH}`
 }
 
+function checkoutAddress(
+  config: GatewayConfig,
+  base: string,
+  request: URL,
+): SiteAgentAddresses['checkout'] {
+  try {
+    const read = config.checkoutDiscovery ?? config.protocols?.checkoutDiscovery
+    if (!read || !base.startsWith('https://')) return
+    const current = read()
+    if (
+      !current ||
+      !current.storeId ||
+      current.storeId !== config.storeId ||
+      typeof current.requireVerified !== 'boolean'
+    )
+      return
+    if (/^https?:/i.test(config.storeId) && new URL(config.storeId).origin !== request.origin)
+      return
+    return {
+      discovery: markdownAddress(base + '/.well-known/ucp'),
+      requireVerified: current.requireVerified,
+    }
+  } catch {
+    // A failing optional capability must not break the site's answers.
+    return
+  }
+}
+
+function checkoutLine(checkout: NonNullable<SiteAgentAddresses['checkout']>): string {
+  const gate = checkout.requireVerified ? ' Only verified assistants can request a link.' : ''
+  return `Read the store’s [checkout options](${checkout.discovery}) to find its endpoint.${gate} Check the selected items there before sharing a link. The customer reviews the order and pays at the store’s checkout.`
+}
+
+/** A site-wide descriptor, not a promise to sell a particular item. */
+export function withCheckoutLink(response: Response, addresses: SiteAgentAddresses): Response {
+  const checkout = addresses.checkout
+  if (!checkout || response.status !== 200 || response.bodyUsed) return response
+  const headers = new Headers(response.headers)
+  const label = checkout.requireVerified
+    ? 'Checkout options for verified assistants'
+    : 'Checkout options'
+  headers.append(
+    'Link',
+    `<${checkout.discovery}>; rel="service-desc"; type="application/json"; title="${label}"`,
+  )
+  headers.set('cache-control', 'private, no-store')
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
 /** The addresses this config serves for agents, at the site `url` belongs to. */
 export function siteAgentAddresses(config: GatewayConfig, url: URL): SiteAgentAddresses {
   const origin = discoveryOrigin(config, url)
   const mount = resolveMountPath(config.mountPath)
   const base = `${origin}${mount}`
   const askPath = advertisedAskPath(config)
+  const checkout = checkoutAddress(config, base, url)
   // The ask and MCP addresses are written into markdown (the llms.txt
   // section, the ask page), so they are made safe for it here, once, as the
   // WordPress plugin's `site_addresses` makes them.
   return {
     host: new URL(origin).host,
+    ...(checkout ? { checkout } : {}),
     mount,
     ...(askPath !== undefined ? { ask: markdownAddress(`${origin}${askPath}`) } : {}),
     ...(mcpAdvertised(config) ? { mcp: markdownAddress(`${base}${MCP_PATH}`) } : {}),
@@ -159,6 +216,7 @@ export function askThisSiteSection(addresses: SiteAgentAddresses): string[] {
     )
   }
   const asks = items.length > 0
+  if (addresses.checkout) items.push('- ' + checkoutLine(addresses.checkout))
   if (addresses.markdown) items.push(`- Pages as Markdown: ${markdownInstruction(addresses)}`)
   if (items.length === 0) return []
   return ['', `## ${asks ? 'Ask this site' : 'Read this site'}`, '', ...items]
@@ -194,7 +252,8 @@ export async function siteLlmsTxt(
   { section = true }: { section?: boolean } = {},
 ): Promise<string> {
   const addresses = siteAgentAddresses(config, url)
-  const key = `${addresses.llmsTxt ?? addresses.host}\n${section ? 'section' : 'plain'}`
+  const gate = addresses.checkout?.requireVerified ?? 'off'
+  const key = `${gate}\n${addresses.llmsTxt ?? addresses.host}\n${section ? 'section' : 'plain'}`
   const now = Date.now()
   let copies = LLMS_TXT_COPIES.get(config)
   const kept = copies?.get(key)
@@ -293,6 +352,7 @@ export function howToAskPage(addresses: SiteAgentAddresses): string {
       `Connect to ${addresses.mcp} and call the \`ask_business\` tool with your question.`,
     )
   }
+  if (addresses.checkout) lines.push('', '## Checkout', '', checkoutLine(addresses.checkout))
   return `${lines.join('\n')}\n`
 }
 

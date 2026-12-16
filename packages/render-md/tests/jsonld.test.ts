@@ -53,6 +53,28 @@ describe('renderProductJsonLd', () => {
     expect(offers[2]!.availability).toBe('https://schema.org/OutOfStock')
   })
 
+  it('uses only distinct source IDs when the SKU cannot identify an offer', () => {
+    const variant = pdp.variants![0]!
+    const offers = renderProductJsonLd({
+      ...pdp,
+      variants: [
+        { ...variant, id: 'a', sku: undefined },
+        { ...variant, id: 'b', sku: '' },
+        { ...variant, id: 'c', sku: 'd' },
+        { ...variant, id: 'd', sku: undefined },
+        { ...variant, id: 'e', sku: 'e' },
+        { ...variant, id: 'f', sku: undefined },
+        { ...variant, id: 'f', sku: undefined },
+        { ...variant, id: ' ', sku: undefined },
+      ],
+    }).offers as Record<string, unknown>[]
+    expect(offers.map(row => row.identifier)).toEqual([
+      'a', 'b', 'c', undefined, undefined, undefined, undefined, undefined,
+    ])
+    expect(offers[0]).not.toHaveProperty('sku')
+    expect(offers[4]).toMatchObject({ sku: 'e' })
+  })
+
   it('includes brand and image list only when present in source', () => {
     const full = renderProductJsonLd(pdp)
     expect(full.brand).toEqual({ '@type': 'Brand', name: 'Acme Outdoors' })

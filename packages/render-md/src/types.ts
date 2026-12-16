@@ -28,7 +28,10 @@ export interface ShippingSource {
   /** Merchant-authored shipping summary. Rendered verbatim. */
   summary: string
   freeThreshold?: Money
+  /** Free-form shipping labels, which can include states or provinces. */
   regions?: string[]
+  /** Optional delivery restriction for cart quotes. Supply uppercase two-letter country codes. */
+  countryCodes?: readonly string[]
   /** [min, max] delivery estimate in days, from the merchant. */
   etaDays?: [number, number]
 }

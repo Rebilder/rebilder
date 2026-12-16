@@ -48,8 +48,8 @@ export interface ClientEventV0 {
   /** `location.pathname` only — never the search string, never the hash. */
   path: string
   /**
-   * `document.referrer`, present only when its host differs from the
-   * page's own host. Omitted otherwise — never sent empty.
+   * The HTTP(S) origin of an external referral. Omitted for the page's own
+   * host and for malformed URLs. No credentials, path, query or fragment.
    */
   ref?: string
   /** `navigator.webdriver === true` — an automated browser admitting it. */

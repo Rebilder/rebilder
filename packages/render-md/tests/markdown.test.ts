@@ -21,6 +21,15 @@ describe('front-loading', () => {
     expect(head).toContain('**Returns:**')
   })
 
+  it('keeps destination codes separate from region labels and omits malformed lists', () => {
+    const shipping = { summary: 'Domestic only', countryCodes: ['US'], regions: ['CA'] }
+    const text = renderProductMarkdown({ ...pdp, shipping })
+    expect(text).toContain('Delivery countries: US')
+    expect(text).toContain('Ships to: CA')
+    const malformed = { ...shipping, countryCodes: ['US', 'not a code'] }
+    expect(renderProductMarkdown({ ...pdp, shipping: malformed })).not.toContain('Delivery countries:')
+  })
+
   it('facts precede the variants table, which precedes the description', () => {
     const out = renderProductMarkdown(pdp)
     const price = out.indexOf('**Price:**')

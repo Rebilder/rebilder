@@ -2,6 +2,13 @@
 
 Notable changes to `@rebilder/gateway`. Versions follow semantic versioning. Dates are the day each version reached npm.
 
+## 0.16.0 (2026-12-16)
+
+- Honor `If-None-Match` (`304 Not Modified`) and `HEAD` semantics on negotiated Markdown responses across `handleRequest` and `createGatewayRouteHandler`, and keep `service-desc` discovery headers consistent across `pages: true` and Next.js responses.
+- Add optional `checkoutDiscovery` support on `GatewayConfig` and `protocols` handlers so sites serving UCP checkout can advertise checkout links on `/ask` and discovery responses without exposing payment URLs.
+- Tighten `/ask` HTML document rendering and merchant review messaging.
+- Depends on `@rebilder/events` 0.13.0 and `@rebilder/render-md` 0.7.0.
+
 ## 0.15.1 (2026-12-13)
 
 - Keep reading public links after an explanatory note in the Actions section. This lets a visitor reach a guide or booking page farther down the list. Links inside the note stay out of the navigation.

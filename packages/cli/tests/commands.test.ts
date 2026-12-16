@@ -282,6 +282,37 @@ describe('init', () => {
     expect(scaffold.notes.join(' ')).toContain('Without the key, nothing is sent.')
   })
 
+  it('reads Worker bindings without requiring Node compatibility', async () => {
+    const { contents, notes } = await runInit(
+      { name: 'init', framework: 'edge', format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    expect(contents).toContain("import { env as bindings, waitUntil } from 'cloudflare:workers'")
+    expect(contents).toContain('Reflect.get(bindings, name)')
+    expect(contents).not.toContain('.process')
+    expect(contents).toContain('maxBatch: 1, waitUntil')
+    expect(notes.join(' ')).toContain('Worker secret')
+  })
+
+  it('lets Deno serve without permission to read environment variables', async () => {
+    const { contents, notes } = await runInit(
+      { name: 'init', framework: 'deno', format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    expect(contents).toContain("Deno.permissions.querySync({ name: 'env', variable: name })")
+    expect(contents).toContain("permission.state === 'granted' ? Deno.env.get(name) : undefined")
+    expect(notes.join(' ')).toContain('--allow-env=REBILDER_API_KEY,REBILDER_STORE_ID')
+  })
+
+  it('uses the Netlify runtime API at the edge', async () => {
+    const { contents } = await runInit(
+      { name: 'init', framework: 'netlify', format: 'pretty', out: null },
+      createFakeRuntime().runtime,
+    )
+    expect(contents).toContain('Netlify?.env.get(name)')
+    expect(contents).not.toContain('.process')
+  })
+
   it.each(FRAMEWORKS.filter((framework) => framework !== 'shopify'))('the %s scaffold wires answers at /ask to the key', async (framework) => {
     const scaffold = await runInit(
       { name: 'init', framework, format: 'pretty', out: null },
@@ -350,17 +381,17 @@ describe('init', () => {
     expect(scaffold.notes.join('\n')).not.toContain('/ask')
   })
 
-  it('the scaffold covers every page out of the box, and marks what is still yours to set', async () => {
+  it('the scaffold enables Markdown and explains when the original HTML stays in place', async () => {
     const fake = createFakeRuntime({ files: { 'next.config.ts': '' } })
     await runCli(['init', '--out', 'lib/gateway-config.ts'], fake.runtime)
     const written = fake.written.get('lib/gateway-config.ts') ?? ''
-    // Every page gets a copy with nothing to write.
     expect(written).toMatch(/^ {2}pages: true,$/m)
     // The store id is still the merchant's to set.
     expect(written).toContain('TODO-your-store-id')
     expect(written).toContain('createGatewayProxy')
     expect(written).toContain('GatewayConfig')
-    expect(fake.stdout()).toContain('gives every page a Markdown copy')
+    expect(fake.stdout()).toContain('makes Markdown from the HTML')
+    expect(written).toContain('the gateway leaves the HTML in place')
     // self-hosted serving, restated in the file the merchant is about to read.
     expect(fake.stdout()).toContain('SDK serves without a Rebilder account or subscription')
   })
@@ -451,6 +482,52 @@ describe('init: an address the project already serves stays the project’s', ()
     expect(notes).toContain('your site answers questions at `/ask` from its own pages.')
   })
 
+  it.each([
+    ['next', 'app/ask/route.ts'],
+    ['next', 'src/app/ask/page.tsx'],
+    ['next', 'pages/ask/index.js'],
+    ['node', 'public/ask/index.html'],
+    ['sveltekit', 'src/routes/ask/+server.ts'],
+    ['sveltekit', 'src/routes/ask/+page.svelte'],
+    ['nuxt', 'server/routes/ask.post.ts'],
+    ['nuxt', 'server/routes/ask.get.ts'],
+    ['nuxt', 'app/pages/ask.vue'],
+    ['astro', 'src/pages/ask/index.astro'],
+    ['astro', 'src/pages/ask.ts'],
+    ['remix', 'app/routes/ask.tsx'],
+    ['react-router', 'app/routes/ask/route.tsx'],
+  ])('the %s scaffold keeps the site’s own /ask at %s', async (framework, file) => {
+    const files = { [file]: '' }
+    const scaffold = await init(framework, files)
+    expect(await detectOwnAddresses(createFakeRuntime({ files }).runtime)).toMatchObject({ ask: file })
+    // A live askPath or mcp line without a hook would still advertise an address.
+    expect(scaffold.contents).not.toMatch(/^\s*(ask|askPath|mcp):/m)
+    expect(scaffold.contents).not.toMatch(/^import .*createRebilderAsk/m)
+    expect(scaffold.contents).toContain(file)
+    expect(scaffold.contents).toMatch(/^ {2}llmsTxt: true,$/m)
+    expect(scaffold.contents).toMatch(/^ {2}pages: true,$/m)
+    expect(scaffold.contents).toContain('sink?.emit(event)')
+    const notes = scaffold.notes.join(' ')
+    expect(notes).toContain(file)
+    expect(notes).toContain('askPath')
+    expect(notes).not.toMatch(/your site answers questions|tells agents where to ask|forwards .*mcp/)
+  })
+
+  it('reports each conflict and leaves all three routes alone on automatic detection', async () => {
+    const files = { 'next.config.ts': '', 'app/ask/page.tsx': '', 'app/mcp/route.ts': '', 'public/llms.txt': '' }
+    const scaffold = await init(null, files)
+    expect(scaffold.contents).not.toMatch(/^\s*(ask|askPath|mcp|llmsTxt):/m)
+    for (const file of Object.keys(files).slice(1)) {
+      expect(scaffold.notes.join(' ')).toContain(file)
+    }
+  })
+
+  it('explains how to protect a route that lives in application code', async () => {
+    const scaffold = await init('node', {})
+    expect(scaffold.notes.join(' ')).toContain('If your site already serves `/ask`')
+    expect(scaffold.contents).toContain('askPath')
+  })
+
   it('leaves both out when the project has both, whichever way the framework was chosen', async () => {
     const files = { 'next.config.ts': '', 'public/llms.txt': '# Acme\n', 'app/mcp/route.ts': '' }
     for (const framework of [null, 'next', 'fetch']) {
@@ -501,11 +578,15 @@ describe('init: pages', () => {
     runInit({ name: 'init', framework, format: 'pretty', out: null }, createFakeRuntime().runtime)
 
   it.each(FRAMEWORKS.filter((name) => name !== 'shopify'))(
-    'the %s scaffold turns on a copy of every page',
+    'the %s scaffold names the page requirements and verification command',
     async (framework) => {
       const scaffold = await scaffoldFor(framework)
       expect(scaffold.contents).toMatch(/^ {2}pages: true,$/m)
-      expect(scaffold.notes.join(' ')).toContain('gives every page a Markdown copy')
+      for (const copy of [scaffold.contents, scaffold.notes.join(' ')]) {
+        expect(copy).toContain('a title and at least 80 characters of content')
+        expect(copy).toContain('rebilder diff <url>')
+        expect(copy).not.toContain('gives every page a Markdown copy')
+      }
     },
   )
 

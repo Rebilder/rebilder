@@ -97,6 +97,45 @@ async function check() {
       'The browser did not get an editable answer page with caching disabled. Check the Worker version and any cache or HTML rewriting on this path.',
     )
   }
+  if (config.vars.REBILDER_MCP === 'true') {
+    const call = async (id, method, params) => {
+      const response = await fetch(base + '/mcp', {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(20000),
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      })
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+        throw Error('Check that /mcp is free and REBILDER_MCP is true on the connected Worker.')
+      }
+      const rpc = await response.json()
+      if (rpc.id !== id || !rpc.result || rpc.result.isError || rpc.error)
+        throw Error(`The MCP server could not complete ${method}.`)
+      return rpc.result
+    }
+    const list = await call(1, 'tools/list', {})
+    if (!list.tools?.some((tool) => tool.name === 'ask_business'))
+      throw Error('The MCP server did not offer ask_business.')
+    const result = await call(2, 'tools/call', {
+      name: 'ask_business',
+      arguments: { query: 'What can I do here?' },
+    })
+    let data
+    try {
+      data = JSON.parse(result.content?.find((part) => part.type === 'text')?.text)
+    } catch {
+      throw Error('The MCP server did not return a readable answer.')
+    }
+    if (
+      !['answered', 'partial'].includes(data?.status) ||
+      !data.answer ||
+      !data.results?.some((item) => item.url && reply.results.some((source) => source.url === item.url))
+    ) {
+      throw Error('Ask and MCP did not return a common source. Check the connected site and key.')
+    }
+    console.log('MCP offers ask_business and returned an answer with a source shared by Ask.')
+  }
   console.log(`The site returned a sourced reply (${reply.status}). Open ${base}${url}`)
   console.log(`To compare the text a chat can read, open ${base}${address}&format=md`)
   if (homepageIssue)

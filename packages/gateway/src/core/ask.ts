@@ -83,9 +83,8 @@ export function configuredAsk(config: GatewayConfig): GatewayConfig['ask'] {
 
 /**
  * Discovery `askPath` advertised via `Link: <path>; rel="service-desc"; type="application/json"`
- * on negotiated markdown responses when either `config.ask` or `config.askPath`
- * is configured. `.md` URLs and the dedicated Next.js route keep their headers
- * as they were; the `askInvitation` line is how their copies name it. Returns `undefined` when neither is set so existing responses
+ * on each Markdown copy when either `config.ask` or `config.askPath` is configured.
+ * Returns `undefined` when neither is set so existing responses
  * stay byte-for-byte unchanged, and when `ask` is the inert hook: a site whose
  * key is not set advertises no ask address, whatever `askPath` says.
  */
@@ -612,6 +611,12 @@ export function readAndStripAskIntent(
     stripIntentSignalHeaders(response.headers)
   } catch {
     /* immutable headers — response serves unchanged */
+  }
+  // The same hosted hook serves direct questions and opt-in site search.
+  // Only the gateway knows which route actually matched this request.
+  if (param !== 'ask' && responseIntent['tool'] === 'http.ask') {
+    responseIntent['tool'] = 'http.search_ask'
+    if (responseIntent['query'] !== undefined) responseIntent['query_param'] = param
   }
   return {
     ...buildAskIntent(query, param),

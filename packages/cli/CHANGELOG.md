@@ -2,6 +2,12 @@
 
 Notable changes to the `rebilder` command-line tool. Exit codes are a stable contract and are never renumbered. Dates are the day each version reached npm.
 
+## 0.9.0 (2026-12-16)
+
+- Honor `--json` consistently across all CLI commands and reject unsupported flags (`--concurrency` outside `check`, `--framework` outside `init`, and `--json` combined with a non-`json` `--format`).
+- `rebilder init` now detects an existing `/ask` route alongside `/llms.txt` and `/mcp`, keeps your `/ask` route intact when present, and comments a free `askPath` example instead.
+- Keep `rebilder init` keyless-friendly when reading optional environment credentials and document `pages: true` minimum-text behavior.
+
 ## 0.8.0 (2026-12-10)
 
 - `rebilder init` writes `llmsTxt: true` and `mcp: true` beside the `ask` line. The gateway serves neither `/llms.txt` nor `/mcp` without them, so a site that updates keeps its own addresses, and one that wants both adds the two lines. `/llms.txt` names where to ask the site and how to read any page as Markdown, and `/mcp` answers agents that connect over MCP once the key is set. The notes say to remove a line when the site already serves that address. The Next.js scaffold's matcher already hands the proxy both addresses. The Shopify scaffold sets `llmsTxt: true`, which serves the file at `/apps/rebilder/llms.txt`. The Nuxt middleware hands the gateway a `POST` to `/mcp` when `isMcpRoute` says it takes one, as it does for the ask path with `isAskRoute`. Needs `@rebilder/gateway` 0.11.0 or later.

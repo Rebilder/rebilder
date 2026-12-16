@@ -160,3 +160,81 @@ describe('opening an answer in the browser', () => {
     expect(await page()).not.toContain('api.rebilder.com')
   })
 })
+
+describe('booking choices on a public answer', () => {
+  const schedule = 'https://api.rebilder.com/v1/bookings/00000000-0000-4000-8000-000000000001/request'
+  const other = schedule.replace('0001/request', '0002/request')
+  const start = '2026-12-14T15:00:00.000Z'
+  const request = schedule + '?' + new URLSearchParams({ service: 'cut', start })
+  const times = {
+    booking: 'request', time_zone: 'America/New_York', schedule_url: schedule,
+    services: [{ name: 'Haircut', id: 'cut', duration_minutes: 30, price_minor: 4000, currency: 'USD',
+      times: [{ local: 'Mon, Dec 14, 10:00 AM', start, request_url: request }] }],
+  }
+  const live = {
+    ...reply, query: 'Can I book a haircut?', answer: 'Haircut duration: 30 minutes',
+    results: [{ name: 'Haircut', url: site + '/haircut', facts: { 'Haircut duration': '30 minutes' } }],
+    open_times: times,
+    actions: { links: [
+      ...Array.from({ length: 5 }, () => ({ label: 'Time', kind: 'book', url: request })),
+      { label: 'View schedule', kind: 'book', url: schedule },
+      { label: 'Other schedule', kind: 'book', url: other },
+      { label: 'Contact us', kind: 'contact', url: site + '/contact' },
+    ] },
+  }
+
+  it('leads a duration-only booking answer with a review step and a single matching schedule', async () => {
+    const html = await askDocumentResponse(host, live)!.text()
+    expect(html).toContain('<h1>Choose a time</h1>')
+    expect(html).toContain('Review the details before you send a request.')
+    expect(html).toContain('The business confirms each request.')
+    expect(html).toContain('Haircut · 30 min')
+    expect(html).toContain('$40.00')
+    expect(html).toContain('href="' + site + '/haircut"')
+    expect(html).toContain('Contact us')
+    expect(html.split('href="' + schedule + '"')).toHaveLength(2)
+    expect(html).not.toContain(other)
+  })
+
+  it('links the matching service page once when a directory also lists other appointments', async () => {
+    const html = await askDocumentResponse(host, {
+      ...live, results: [
+        { ...live.results[0], url: site },
+        { name: 'Haircut', url: site + '/haircut' },
+        { name: 'Haircut elsewhere', url: site + '/other' },
+      ],
+    })!.text()
+    expect(html).toContain('href="' + site + '/haircut">Haircut</a>')
+    expect(html.match(/>Haircut<\/a>/g)).toHaveLength(1)
+    expect(html).not.toContain('Haircut elsewhere')
+    const fallback = await askDocumentResponse(host, {
+      ...live, results: [{ ...live.results[0], url: site }, { name: 'Haircut', url: site + '/account' }],
+    })!.text()
+    expect(fallback).toContain('href="' + site + '/">Haircut</a>')
+  })
+
+  it('retains a written condition and distinguishes immediate booking from a request', async () => {
+    const answer = 'Before the haircut, you need to fill out the visitor form.'
+    const written = await askDocumentResponse(host, { ...live, answer })!.text()
+    expect(written).toContain(answer)
+    const condition = 'Haircut duration: 30 minutes for children only'
+    const conditional = await askDocumentResponse(host, {
+      ...live, answer: condition, results: [{ ...live.results[0], facts: { 'Haircut duration': '30 minutes for children only' } }],
+    })!.text()
+    expect(conditional).toContain(condition)
+    const instant = await askDocumentResponse(host, { ...live, open_times: { ...times, booking: 'instant' } })!.text()
+    expect(instant).toContain('Review the details before you book.')
+    expect(instant).not.toContain('each request')
+  })
+
+  it.each([
+    { ...times, booking: 'none' },
+    { ...times, schedule_url: undefined },
+    { ...times, schedule_url: 'https://unknown.example/invalid' },
+  ])('does not keep a booking link when the review schedule cannot be verified', async (open_times) => {
+    const html = await askDocumentResponse(host, { ...live, open_times })!.text()
+    expect(html).not.toContain('api.rebilder.com')
+    expect(html).not.toContain('Choose a time')
+    expect(html).toContain('Contact us')
+  })
+})

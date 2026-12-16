@@ -1,4 +1,4 @@
-import type { Availability, Money, ProductSource } from './types'
+import type { Availability, Money, ProductSource, ProductVariantSource } from './types'
 import { toDecimalString } from './money'
 import { isIsoDate, isLanguageTag } from './internal/validate'
 
@@ -13,7 +13,7 @@ const SCHEMA_AVAILABILITY: Record<Availability, string> = {
 function offer(
   price: Money,
   availability: Availability,
-  extra: { url?: string; sku?: string; name?: string },
+  extra: { url?: string; sku?: string; name?: string; identifier?: string },
 ): Record<string, unknown> {
   const o: Record<string, unknown> = {
     '@type': 'Offer',
@@ -24,7 +24,29 @@ function offer(
   if (extra.url !== undefined) o.url = extra.url
   if (extra.sku !== undefined) o.sku = extra.sku
   if (extra.name !== undefined) o.name = extra.name
+  if (extra.identifier !== undefined) o.identifier = extra.identifier
   return o
+}
+
+// Cart selection accepts a variant ID or SKU. Give agents an exact ID only
+// when the SKU alone cannot select this row and the ID is unambiguous.
+function variantOffers(variants: ProductVariantSource[]): Record<string, unknown>[] {
+  const counts = new Map<string, number>()
+  for (const { id, sku } of variants) {
+    for (const key of new Set([id, sku])) {
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+  }
+  function usable(value: string | undefined): boolean {
+    return typeof value === 'string' && value.trim() === value && counts.get(value) === 1
+  }
+  return variants.map(({ id, sku, title, price, availability }) =>
+    offer(price, availability, {
+      sku,
+      name: title,
+      identifier: !usable(sku) && usable(id) ? id : undefined,
+    }),
+  )
 }
 
 /**
@@ -52,7 +74,7 @@ export function renderProductJsonLd(p: ProductSource): Record<string, unknown> {
   if (p.language !== undefined && isLanguageTag(p.language)) out.inLanguage = p.language
   out.offers =
     p.variants !== undefined && p.variants.length > 0
-      ? p.variants.map((v) => offer(v.price, v.availability, { sku: v.sku, name: v.title }))
+      ? variantOffers(p.variants)
       : offer(p.price, p.availability, { url: p.url })
   // After `offers` deliberately: the buying facts stay in the same position
   // they have always occupied, so a diff of two feed records shows the new

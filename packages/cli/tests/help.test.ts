@@ -35,6 +35,13 @@ describe('--help', () => {
     }
   })
 
+  it('describes the input and Shopify setup before promising Markdown', () => {
+    const text = helpText('init')
+    expect(text).toContain('a title and at least 80 characters of content')
+    expect(text).toContain('Shopify setup uses your sources')
+    expect(text).toContain('rebilder diff <url>')
+  })
+
   it('carries no conflict-of-interest paragraph on any help surface', () => {
     for (const text of [helpText(null), helpText('check'), helpText('diff')]) {
       expect(text).not.toContain('authored by Rebilder')
@@ -80,6 +87,14 @@ describe('--help', () => {
     expect(text).toContain('opt-in')
     expect(text).toContain('never a config default')
     expect(text).toContain('refuses to load in a hosted runtime')
+  })
+
+  it.each(['check', 'diff', 'docs-check'] as const)('explains owner access in %s help', (topic) => {
+    const text = helpText(topic)
+    expect(text).toContain('only on sites you own or have permission to test')
+    expect(text).toContain('every target in this run')
+    expect(text).toContain('robots.txt blocks for rebilder-ars')
+    expect(text).not.toContain('fetched first and obeyed')
   })
 
   it('goes to stdout and exits 0 — help is not an error', async () => {

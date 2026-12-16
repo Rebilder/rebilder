@@ -95,6 +95,54 @@ describe('createHttpEventSink — wire protocol', () => {
 })
 
 describe('createHttpEventSink — batching', () => {
+  it('splits ordinary batches at the ingest byte cap, preserving order and UTF-8', async () => {
+    const fetchImpl = okFetch()
+    const sink = createHttpEventSink({ url: 'https://events.example', apiKey: 'k', fetchImpl })
+    const emitted = Array.from({ length: 12 }, () => makeEvent({
+      request: { url: 'https://shop.example/', intent_signals: { text: 'é'.repeat(14_000) } },
+    }))
+    for (const event of emitted) sink.emit(event)
+    await sink.close()
+    const bodies = fetchImpl.mock.calls.map(([, init]) => String(init?.body))
+    expect(bodies).toHaveLength(2)
+    for (const body of bodies) expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(262_144)
+    expect(bodies.flatMap(body => JSON.parse(body).events)).toEqual(emitted)
+  })
+
+  it('counts the envelope, escapes and separators at the exact body boundary', async () => {
+    const fetchImpl = okFetch()
+    const sink = createHttpEventSink({ url: 'https://events.example', apiKey: 'k', fetchImpl })
+    const a = makeEvent()
+    const b = makeEvent({ request: { url: 'https://shop.example/"', intent_signals: {} } })
+    const c = makeEvent()
+    b.request.url += 'x'.repeat(262_144 - JSON.stringify({ events: [a, b] }).length)
+    for (const event of [a, b, c]) sink.emit(event)
+    await sink.close()
+    expect(String(fetchImpl.mock.calls[0]?.[1]?.body)).toHaveLength(262_144)
+    expect(sentEvents(fetchImpl)).toEqual([a, b])
+    expect(sentEvents(fetchImpl, 1)).toEqual([c])
+  })
+
+  it('drops only oversized and unserializable events, without logging payloads', async () => {
+    const fetchImpl = okFetch()
+    const onError = vi.fn()
+    const sink = createHttpEventSink({ url: 'https://events.example', apiKey: 'k', fetchImpl, onError })
+    const huge = makeEvent({ request: {
+      url: 'https://shop.example/', intent_signals: { text: 'never-log-me'.repeat(25_000) },
+    } })
+    const circular = makeEvent()
+    Object.assign(circular.request.intent_signals, { self: circular })
+    const a = makeEvent()
+    const b = makeEvent()
+    for (const event of [a, huge, circular, b]) sink.emit(event)
+    await sink.close()
+    expect(onError).toHaveBeenCalledTimes(2)
+    expect(String(onError.mock.calls[0]![0])).toContain('262144')
+    expect(String(onError.mock.calls[1]![0])).toContain('unserializable')
+    expect(onError.mock.calls.flat().map(String).join()).not.toContain('never-log-me')
+    expect(sentEvents(fetchImpl)).toEqual([a, b])
+  })
+
   it('does not send before maxBatch or the flush timer', async () => {
     const fetchMock = okFetch()
     const sink = createHttpEventSink({ url: 'https://x', apiKey: 'k', fetchImpl: fetchMock })
@@ -311,6 +359,50 @@ describe('createHttpEventSink — failure handling', () => {
     expect(String(onError.mock.calls[0]![0])).toMatch(/invalid RebilderEventV0/)
     await sink.flush()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('contains rejected error and lifetime hooks while dropping a rejected batch', async () => {
+    const registered: Promise<unknown>[] = []
+    const failures: unknown[] = []
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 401 }))
+    const sink = createHttpEventSink({
+      url: 'https://ingest.example', apiKey: 'test', fetchImpl,
+      waitUntil: async (pending) => {
+        registered.push(pending)
+        await pending
+        throw new Error('background context already closed')
+      },
+      onError: async (error) => {
+        failures.push(error)
+        await Promise.resolve()
+        throw new Error('logging unavailable')
+      },
+    })
+    sink.emit(makeEvent())
+    await expect(sink.close()).resolves.toBeUndefined()
+    await Promise.all(registered)
+    await tick()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(registered).toHaveLength(1)
+    expect(failures).toHaveLength(1)
+    expect(String(failures[0])).toContain('401')
+  })
+
+  it('registers the real flush synchronously and does not await a vendor callback', async () => {
+    let tracked: Promise<unknown> | undefined
+    const fetchImpl = okFetch()
+    const sink = createHttpEventSink({
+      url: 'https://ingest.example', apiKey: 'test', fetchImpl,
+      waitUntil: (pending) => {
+        tracked = pending
+        return new Promise<void>(() => {})
+      },
+    })
+    sink.emit(makeEvent())
+    expect(tracked).toBeDefined()
+    await sink.close()
+    await tracked
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
   it('swallows throws from the onError callback itself', () => {

@@ -70,9 +70,13 @@ The fixed label maps (`BOOLEAN_LABELS`, `WEEKDAY_LABELS`, `PERIOD_SUFFIX`, `ACCE
 
 ## Rendering order (product)
 
+Set `shipping.countryCodes` to a nonempty list of uppercase two-letter codes such as `['US', 'MX']` only when you intend to limit cart delivery quotes to those countries. The renderer and Ask show this list alongside free-form `shipping.regions` labels. A region label such as `CA` alone imposes no country restriction.
+
 Title (linked to canonical URL) → brand → price (`~~$120.00~~ $89.00` when a compare-at price exists in source) → availability → shipping → returns → `- **Updated:**` → variants table (id / title / options / price / availability) → description → attributes → images as markdown links. An agent reading top-down gets every buying fact in the first ~15 lines.
 
 `updated` sits at the end of the fact block rather than the start on purpose: it is metadata *about* the buying facts rather than one of them, and every line above `- **Availability:**` pushes a core fact further from the top of the document, which is a position the Agent Readability Score measures.
+
+Product JSON-LD includes an offer for each variant. If its SKU is missing or ambiguous, the offer includes the merchant's variant ID as `identifier` when it identifies one row. For cart requests, use that identifier when present or the distinct SKU as `variant_id`. Ask the merchant to clarify any selection that still matches more than one offer.
 
 ## Freshness and language
 

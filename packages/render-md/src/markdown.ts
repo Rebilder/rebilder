@@ -6,6 +6,7 @@ import type {
   ProductVariantSource,
   RenderOptions,
 } from './types'
+import { isShippingCountryList } from './shipping'
 import { formatMoney } from './money'
 import type { TailSection } from './internal/budget'
 import {
@@ -81,6 +82,9 @@ export function renderProductMarkdown(p: ProductSource, opts?: RenderOptions): s
     facts.push(`- **Shipping:** ${inline(p.shipping.summary)}`)
     if (p.shipping.freeThreshold !== undefined) {
       facts.push(`  - Free shipping threshold: ${formatMoney(p.shipping.freeThreshold)}`)
+    }
+    if (isShippingCountryList(p.shipping.countryCodes)) {
+      facts.push(`  - Delivery countries: ${p.shipping.countryCodes.join(', ')}`)
     }
     if (p.shipping.regions !== undefined && p.shipping.regions.length > 0) {
       facts.push(`  - Ships to: ${p.shipping.regions.map(inline).join(', ')}`)

@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util'
 const { values, positionals } = parseArgs({
   options: {
     'keep-ask': { type: 'boolean' },
+    mcp: { type: 'boolean' },
     'report-visits': { type: 'string' },
   },
   allowPositionals: true,
@@ -58,6 +59,7 @@ const settings = {
   vars: {
     REBILDER_DOMAIN: domain,
     REBILDER_ASK_PATH: path,
+    REBILDER_MCP: values.mcp ? 'true' : 'false',
     REBILDER_REPORT_VISITS: store ? 'true' : 'false',
     ...(store && { REBILDER_STORE_ID: store }),
   },
@@ -69,6 +71,7 @@ console.log(
 console.log(
   `Check that another Worker does not own this route and ${path} is free before deploying.`,
 )
+if (values.mcp) console.log('Check that /mcp is free before enabling the public MCP server.')
 console.log('Run npm run preview to inspect the build. Then run npm run publish:site.')
 console.log(
   'Run npm run connect to set the Worker secret and npm run check:site to test the live answer.',

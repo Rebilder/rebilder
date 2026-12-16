@@ -20,6 +20,7 @@ export type {
   ShippingSource,
 } from './types'
 
+export { isShippingCountryList } from './shipping'
 export { currencyMinorDigits, formatMoney, toDecimalString } from './money'
 export { renderProductJsonLd } from './jsonld'
 export { renderCatalogMarkdown, renderPolicyMarkdown, renderProductMarkdown } from './markdown'

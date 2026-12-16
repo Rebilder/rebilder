@@ -235,6 +235,18 @@ describe('createGatewayRouteHandler', () => {
     expect(await body({ ask, askInvitation: false })).not.toContain('answers questions directly')
   })
 
+  it('links to a mounted ask address only while the site offers it', async () => {
+    const get = async (over: Partial<GatewayConfig>) => {
+      const handler = createGatewayRouteHandler(config(over), { stripPrefix: '/md' })
+      return handler(makeRequest(`/md${PDP_PATH}`, BROWSER_CHROME_HEADERS))
+    }
+    const active = await get({ askPath: '/help', mountPath: '/store' })
+    expect(active.headers.get('link')).toBe('</store/help>; rel="service-desc"; type="application/json"')
+    expect((await get({})).headers.has('link')).toBe(false)
+    const inactive = createRebilderAsk({ apiKey: '', fetch: vi.fn() })
+    expect((await get({ ask: inactive, askPath: '/help' })).headers.has('link')).toBe(false)
+  })
+
   it('strips the route prefix before consulting sources', async () => {
     const handler = createGatewayRouteHandler(config(), { stripPrefix: '/md' })
     const res = await handler(makeRequest(`/md${PDP_PATH}`, BROWSER_CHROME_HEADERS))

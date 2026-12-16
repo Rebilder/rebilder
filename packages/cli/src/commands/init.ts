@@ -32,11 +32,11 @@
  * variant architecture runs on: substantive values come from source-of-truth
  * fields, never from something we generated (source validation).
  *
- * AN ADDRESS THE PROJECT ALREADY SERVES STAYS THE PROJECT'S. `llmsTxt: true`
- * and `mcp: true` each hand the gateway an address on the site: `/llms.txt`,
+ * AN ADDRESS THE PROJECT ALREADY SERVES STAYS THE PROJECT'S. `ask`, `llmsTxt: true`
+ * and `mcp: true` each hand the gateway an address on the site: `/ask`, `/llms.txt`,
  * which the Next proxy and the Node middleware answer before the site's own
  * routes, and `/mcp`, which every adapter does. So `init` looks for a file or
- * route the project already has at either address, leaves that line out of
+ * route the project already has at any of those addresses, leaves that line out of
  * the config, and prints what it found and the line that turns the gateway's
  * on. A route written in code (an Express `app.get('/llms.txt')`) has no file
  * name to find, which is why the generated file still says when to remove a
@@ -209,6 +209,8 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 /** What the project already serves at an address the scaffold would turn on. */
 export interface OwnAddresses {
+  /** An existing page or handler at `/ask`. Absent when none was found. */
+  ask?: string
   /** The file or route found for `/llms.txt`, as printed, or `null`. */
   llmsTxt: string | null
   /**
@@ -244,6 +246,25 @@ const OWN_LLMS_TXT_FILES: readonly string[] = [
     'server/routes/llms.txt.get',
     'app/routes/llms[.]txt', // React Router and Remix
   ]),
+]
+
+/** The key activates GET and POST together, so either method needs the address. */
+const OWN_ASK_FILES: readonly string[] = [
+  ...routeFiles([
+    'app/ask/route', 'src/app/ask/route',
+    'app/ask/page', 'src/app/ask/page',
+    'pages/ask', 'pages/ask/index',
+    'src/pages/ask', 'src/pages/ask/index',
+    'src/routes/ask/+server', 'src/routes/ask/+page', 'src/routes/ask/+page.server',
+    'server/routes/ask', 'server/routes/ask.get', 'server/routes/ask.post',
+    'server/routes/ask/index', 'server/routes/ask/index.get', 'server/routes/ask/index.post',
+    'app/routes/ask', 'app/routes/ask/route',
+  ]),
+  'src/routes/ask/+page.svelte',
+  'pages/ask.vue', 'pages/ask/index.vue', 'app/pages/ask.vue', 'app/pages/ask/index.vue',
+  'src/pages/ask.astro', 'src/pages/ask/index.astro',
+  'src/pages/ask.md', 'src/pages/ask.mdx',
+  'public/ask', 'public/ask/index.html', 'static/ask', 'static/ask/index.html',
 ]
 
 /**
@@ -294,7 +315,7 @@ async function firstExisting(runtime: CliRuntime, files: readonly string[]): Pro
 }
 
 /**
- * What the project in the working directory already serves at `/llms.txt`
+ * What the project in the working directory already serves at `/ask`, `/llms.txt`
  * and `/mcp`. Reads file names and `package.json`, like the framework
  * detection, and nothing else.
  */
@@ -302,7 +323,9 @@ export async function detectOwnAddresses(runtime: CliRuntime): Promise<OwnAddres
   const dependencies = await readDependencies(runtime)
   const mcpPackage = OWN_MCP_DEPENDENCIES.find((name) => name in dependencies)
   const mcpFile = await firstExisting(runtime, OWN_MCP_FILES)
+  const ask = await firstExisting(runtime, OWN_ASK_FILES)
   return {
+    ...(ask === null ? {} : { ask }),
     llmsTxt: await firstExisting(runtime, OWN_LLMS_TXT_FILES),
     mcp:
       mcpFile !== null
@@ -344,12 +367,47 @@ export async function runInit(command: InitCommand, runtime: CliRuntime): Promis
  */
 export const INGEST_ORIGIN = 'https://api.rebilder.com'
 
+type Runtime = 'server' | 'worker' | 'deno' | 'netlify'
+
+/** Credentials stay in the deployment environment, including on hosts without Node. */
+function credentials(runtime: Runtime): string {
+  switch (runtime) {
+    case 'worker':
+      return `const env = (name: string): string | undefined => {
+  const value: unknown = Reflect.get(bindings, name)
+  return typeof value === 'string' ? value : undefined
+}`
+    case 'deno':
+      return `const env = (name: string): string | undefined => {
+  // Reading optional credentials must not prompt or interrupt keyless serving.
+  const permission = Deno.permissions.querySync({ name: 'env', variable: name })
+  return permission.state === 'granted' ? Deno.env.get(name) : undefined
+}`
+    case 'netlify':
+      return `const env = (name: string): string | undefined =>
+  (globalThis as { Netlify?: { env: { get(key: string): string | undefined } } }).Netlify?.env.get(name)`
+    case 'server':
+      return `const env = (name: string): string | undefined =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name]`
+  }
+}
+
+/** A Worker request may finish before a shared batch timer fires. */
+function eventSink(runtime: Runtime): string {
+  if (runtime === 'worker') {
+    return `// Keep each delivery in the current request's background work.
+const sink = apiKey ? createHttpEventSink({ url: '${INGEST_ORIGIN}', apiKey, maxBatch: 1, waitUntil }) : null`
+  }
+  return `// Module scope, not per request: the sink batches (20 events, or every 2s).
+const sink = apiKey ? createHttpEventSink({ url: '${INGEST_ORIGIN}', apiKey }) : null`
+}
+
 /** Where a free account copies its site id and key. Printed for a person to open. */
 export const CONSOLE_INSTALL_URL = 'https://rebilder.com/console/install'
 
 /** Says what `pages: true` in the generated config does. Left off the Shopify scaffold. */
 const PAGES_NOTE =
-  "`pages: true` gives every page a Markdown copy, made from the page your site already serves. The words are your page's own; nothing is rewritten."
+  '`pages: true` makes Markdown from the HTML your site serves. A page needs a title and at least 80 characters of content in that HTML. If the text loads only after JavaScript runs, add a resolver under `sources`. Check the result with `rebilder diff <url>`.'
 
 /** For hosts where the gateway needs to be told the site address to read pages from. */
 const PAGES_ORIGIN_NOTE =
@@ -357,9 +415,11 @@ const PAGES_ORIGIN_NOTE =
 
 /** Says what the `ask` line in the generated config does. Left off the Shopify scaffold. */
 const askNote = (own: OwnAddresses): string =>
-  `Answers are wired in too. With the key set, your site answers questions at \`/ask\` from its own pages${
-    own.mcp === null ? ', and at `/mcp` for agents that connect over MCP' : ''
-  }. Rebilder reads the pages once your site confirms the connection, and keeps its copy current. Remove the \`ask\` line to leave it off.`
+  own.ask !== undefined
+    ? `Your site already serves \`/ask\` (${own.ask}). The config leaves Ask and MCP forwarding off, even when you set a key. To enable answers, choose a free address for \`askPath\` and follow the comments in the file.`
+    : `Answers are wired in too. With the key set, your site answers questions at \`/ask\` from its own pages${
+        own.mcp === null ? ', and at `/mcp` for agents that connect over MCP' : ''
+      }. Rebilder reads the pages once your site confirms the connection, and keeps its copy current. If your site already serves \`/ask\` in application code, set \`askPath\` to a free address. Remove \`ask\`${own.mcp === null ? ' and `mcp`' : ''} to leave answers off.`
 
 const LLMS_TXT_LINE_NOTE =
   '`llmsTxt: true` serves `/llms.txt`. It tells agents where to ask your site and how to read any page as Markdown, and every HTML page links to it.'
@@ -372,6 +432,16 @@ const MCP_LINE_NOTE =
  * Shopify scaffold.
  */
 function addressNotes(own: OwnAddresses): string[] {
+  if (own.ask !== undefined) {
+    return [
+      own.llmsTxt === null
+        ? '`llmsTxt: true` serves `/llms.txt` with instructions for reading pages as Markdown. Remove it if you serve your own file.'
+        : `Your project has its own llms.txt (${own.llmsTxt}), so your file keeps serving.`,
+      own.mcp === null
+        ? 'Once Ask works, add `mcp: true` only if `/mcp` is free.'
+        : `Your project already has ${own.mcp.found}. The gateway leaves \`/mcp\` alone.`,
+    ]
+  }
   if (own.llmsTxt === null && own.mcp === null) {
     return [
       `${LLMS_TXT_LINE_NOTE} ${MCP_LINE_NOTE} If your site already serves either address, remove that line; with the fetch middleware or the edge handler a \`/llms.txt\` your site serves wins anyway.`,
@@ -416,7 +486,8 @@ function askComment(own: OwnAddresses): string {
           : ''
       }`
   return `${first}
-  // Rebilder reads the pages and keeps its copy current. Remove to turn it off.`
+  // If your own code serves /ask, set askPath to an unused address.
+  // Remove ${mcp ? 'ask and mcp' : 'ask'} to leave answers off.`
 }
 
 /** The `llmsTxt` line, or the comment that stands in for it. */
@@ -449,28 +520,51 @@ function mcpLines(own: OwnAddresses): string {
   mcp: true,`
 }
 
+/** A bare askPath or mcp option advertises a service even without a handler. */
+function answerLines(own: OwnAddresses): string {
+  if (own.ask === undefined) {
+    return `${askComment(own)}
+  ask: createRebilderAsk({ apiKey }),
+${llmsTxtLines(own)}
+${mcpLines(own)}`
+  }
+  const directory = own.llmsTxt === null
+    ? '  llmsTxt: true,'
+    : `  // Keep the existing directory at ${own.llmsTxt}.`
+  const mcp = own.mcp === null
+    ? '  // Once Ask works, add mcp: true only if /mcp is free.'
+    : `  // Keep your existing MCP setup (${own.mcp.found}).`
+  return `  // Keep /ask for ${own.ask}. To enable answers elsewhere, import
+  // createRebilderAsk from '@rebilder/gateway', choose a free path and
+  // uncomment both settings below.
+  // askPath: '/ask-this-site',
+  // ask: createRebilderAsk({ apiKey }),
+${mcp}
+${directory}`
+}
+
 const configBody = (
+  runtime: Runtime,
   pages: boolean,
   own: OwnAddresses,
-): string => `import ${pages ? '{ createRebilderAsk, type GatewayConfig }' : 'type { GatewayConfig }'} from '@rebilder/gateway'
+): string => `import ${pages && own.ask === undefined ? '{ createRebilderAsk, type GatewayConfig }' : 'type { GatewayConfig }'} from '@rebilder/gateway'
 import { createHttpEventSink } from '@rebilder/events'
-
+${runtime === 'worker' ? "import { env as bindings, waitUntil } from 'cloudflare:workers'\n" : ''}
 // Reports agent visits to your Rebilder Console. Free accounts include it.
 // Copy both values from ${CONSOLE_INSTALL_URL} into your environment.
 // Without REBILDER_API_KEY, nothing is sent.
-const env = (name: string): string | undefined =>
-  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name]
+${credentials(runtime)}
 const apiKey = env('REBILDER_API_KEY')
 
-// Module scope, not per request: the sink batches (20 events, or every 2s).
-const sink = apiKey ? createHttpEventSink({ url: '${INGEST_ORIGIN}', apiKey }) : null
+${eventSink(runtime)}
 
 /**${
   pages
     ? `
- * \`pages: true\` gives every page a Markdown copy, made from the page your
- * site already serves. That is the whole setup: deploy this and every page
- * answers an agent that asks for Markdown.
+ * \`pages: true\` makes Markdown from the HTML your site serves.
+ * A page needs a title and at least 80 characters of content in that HTML.
+ * If the page has too little text, the gateway leaves the HTML in place.
+ * Check each important URL with rebilder diff <url>.
  *
  * \`sources\` is optional. Add a resolver for a page whose copy should say
  * more than the page does: it takes a URL and returns the fields for that
@@ -510,10 +604,7 @@ export const gatewayConfig: GatewayConfig = {
   }${
     pages
       ? `
-${askComment(own)}
-  ask: createRebilderAsk({ apiKey }),
-${llmsTxtLines(own)}
-${mcpLines(own)}`
+${answerLines(own)}`
       : ''
   }
   onEvent: (event) => sink?.emit(event),
@@ -540,6 +631,7 @@ function scaffold(
    * does not render).
    */
   pages: 'auto' | 'origin' | 'off' = 'auto',
+  runtime: Runtime = 'server',
 ): (own: OwnAddresses) => ScaffoldBody {
   const [header = '', ...body] = mount.trim().split('\n')
   const commented = body.map((line) => (line === '' ? '//' : `// ${line}`))
@@ -558,7 +650,7 @@ function scaffold(
       suggestedPath,
       language: 'ts',
       notes: [...notes, ...pageNotes, ...SHARED_NOTES, ...askNotes],
-      contents: `${configBody(pages !== 'off', own)}\n${header}\n//\n${commented.join('\n')}\n`,
+      contents: `${configBody(runtime, pages !== 'off', own)}\n${header}\n//\n${commented.join('\n')}\n`,
     }
   }
 }
@@ -614,8 +706,11 @@ export default { fetch: createGatewayFetchHandler(gatewayConfig) }
     [
       'Then export the fetch handler: `export default { fetch: createGatewayFetchHandler(gatewayConfig) }`.',
       'On a route-mounted Worker, non-markdown requests pass through to your origin unchanged, so browsers and crawlers keep receiving the canonical HTML.',
+      'Store REBILDER_API_KEY as a Worker secret and REBILDER_STORE_ID as a text binding. Run `npx wrangler types` to include the Worker runtime types.',
       `Full guide: ${DOCS}/cloudflare`,
     ],
+    'auto',
+    'worker',
   ),
   shopify: scaffold(
     'app/gateway-config.ts',
@@ -808,7 +903,13 @@ const gateway = createFetchMiddleware(gatewayConfig)
 
 Deno.serve((request) => gateway(request, () => app(request)))
 `,
-    ['Wrap your existing handler in Deno.serve.', `Full guide: ${DOCS}/runtimes#deno`],
+    [
+      'Wrap your existing handler in Deno.serve.',
+      'To use a key, grant --allow-env=REBILDER_API_KEY,REBILDER_STORE_ID and include api.rebilder.com in your network permissions. Page copies work without those permissions.',
+      `Full guide: ${DOCS}/runtimes#deno`,
+    ],
+    'auto',
+    'deno',
   ),
   netlify: scaffold(
     'gateway-config.ts',
@@ -826,8 +927,11 @@ export const config: Config = { path: '/*', excludedPath: ['/*.css', '/*.js'] }
 `,
     [
       'Then add the edge function. It answers agents at the edge and passes everything else to your site with `context.next()`.',
+      'Set REBILDER_API_KEY and REBILDER_STORE_ID in the environment available to your edge function.',
       `Full guide: ${DOCS}/runtimes#netlify`,
     ],
+    'auto',
+    'netlify',
   ),
   vercel: scaffold(
     'gateway-config.ts',

@@ -135,28 +135,54 @@ describe('diff', () => {
       'not supported by `diff`',
     )
   })
+
+  it('honors --json shorthand and rejects unsupported flags', () => {
+    const parsed = parseCommandLine(['diff', 'https://x.example', '--json'])
+    if (parsed.kind !== 'command' || parsed.command.name !== 'diff') throw new Error('shape')
+    expect(parsed.command.format).toBe('json')
+    expect(expectUsageError(['diff', 'https://x.example', '--concurrency', '2']).message).toContain(
+      '--concurrency',
+    )
+    expect(expectUsageError(['diff', 'https://x.example', '--framework', 'next']).message).toContain(
+      '--framework',
+    )
+  })
 })
 
 describe('init', () => {
-  it('takes no positionals and accepts --framework', () => {
-    const parsed = parseCommandLine(['init', '--framework', 'next'])
+  it('takes no positionals and accepts --framework and --json', () => {
+    const parsed = parseCommandLine(['init', '--framework', 'next', '--json'])
     if (parsed.kind !== 'command' || parsed.command.name !== 'init') throw new Error('shape')
     expect(parsed.command.framework).toBe('next')
+    expect(parsed.command.format).toBe('json')
     expect(expectUsageError(['init', 'next']).message).toContain('no positional arguments')
+    expect(expectUsageError(['init', '--fail-on', 'B']).message).toContain('not supported by `init`')
+    expect(expectUsageError(['init', '--allow-http']).message).toContain('not supported by `init`')
+    expect(expectUsageError(['init', '--format', 'junit']).message).toContain('--format junit')
   })
 })
 
 describe('badge', () => {
-  it('normalises a domain and rejects anything that is not one', () => {
-    const parsed = parseCommandLine(['badge', 'Example.COM'])
+  it('normalises a domain, honors --json, and rejects invalid inputs and flags', () => {
+    const parsed = parseCommandLine(['badge', 'Example.COM', '--json'])
     if (parsed.kind !== 'command' || parsed.command.name !== 'badge') throw new Error('shape')
     expect(parsed.command.domain).toBe('example.com')
+    expect(parsed.command.format).toBe('json')
     expect(normalizeDomain('https://shop.example.com/products/x')).toBe('shop.example.com')
     expect(normalizeDomain('example.com.')).toBe('example.com')
     expect(() => normalizeDomain('localhost')).toThrow(UsageError)
     expect(() => normalizeDomain('not a domain')).toThrow(UsageError)
     expect(() => normalizeDomain('-bad.example.com')).toThrow(UsageError)
     expect(expectUsageError(['badge']).message).toContain('needs a domain')
+    expect(expectUsageError(['badge', 'example.com', '--fail-on', 'B']).message).toContain(
+      'not supported by `badge`',
+    )
+    expect(expectUsageError(['badge', 'example.com', '--allow-private']).message).toContain(
+      'not supported by `badge`',
+    )
+    expect(expectUsageError(['badge', 'example.com', '--format', 'junit']).message).toContain(
+      '--format junit',
+    )
   })
 })
 

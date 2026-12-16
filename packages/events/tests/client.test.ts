@@ -19,7 +19,7 @@ describe('ClientEventV0', () => {
     const full: ClientEventV0 = {
       store: 'aaaaaaaa-0000-4000-8000-000000000042',
       path: '/products/pack',
-      ref: 'https://chatgpt.com/c/abc',
+      ref: 'https://chatgpt.com',
       wd: true,
     }
     // The wire field names, exactly — the tag serializes these keys and the

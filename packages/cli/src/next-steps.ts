@@ -24,7 +24,7 @@ export function nextSteps(result: ArsResult): string[] {
       ? 'Compare the two responses with rebilder diff <url> and confirm the same business facts reach customers and assistants.'
       : copy === 'linked'
         ? `${LINKED_COPY_NOTE} Run rebilder init in your project to set that up, then review the generated configuration and deploy.`
-        : 'To give every page a Markdown copy, run rebilder init in your project. Review the generated configuration and deploy.',
+        : 'To offer Markdown at this address, run rebilder init in your project. Review the configuration, mount it and verify this page after deployment.',
   )
   steps.push(
     'After updating your site, run rebilder check <url> again. Export --format markdown --out review.md to share the findings with your team.',

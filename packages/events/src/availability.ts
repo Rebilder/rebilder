@@ -21,7 +21,8 @@ export const AVAILABILITY_LIMITS = {
 
 /**
  * What happens when an agent books:
- * - `instant`: the booking is made in the business's own system at once.
+ * - `instant`: the request can go directly to the booking system. Customer
+ *   confirmation or provider approval may still be required.
  * - `request`: the business confirms each request.
  * - `none`: open times are published but no booking is taken here.
  */
@@ -77,11 +78,12 @@ export interface BookingRequestV1 {
 
 /**
  * - `booked`: in the business's system now.
- * - `awaiting_owner`: sent to the business, which confirms or declines.
+ * - `awaiting_owner`: sent to the business. Its decision may be known only there.
  * - `awaiting_customer`: the customer confirms from a message sent to them.
  * - `slot_taken`: the time went between the availability read and the booking.
  * - `rejected`: the request cannot be taken as sent (unknown service, bad contact).
- * - `unavailable`: booking is not possible right now; nothing was created.
+ * - `unavailable`: booking or its result is unavailable. A provider may have
+ *   created the booking. Follow the message before retrying.
  */
 export const BOOKING_RESULT_STATUSES = [
   'booked',

@@ -466,7 +466,7 @@ export interface MarkdownResponseOptions {
   /**
    * Validated `/ask` endpoint path (e.g. `'/ask'`). When present, appends
    * `Link: <askPath>; rel="service-desc"; type="application/json"` so agents
-   * reading negotiated markdown can discover the live query endpoint.
+   * reading any Markdown copy can discover the live query endpoint.
    */
   askPath?: string
   /**
@@ -509,4 +509,95 @@ export function markdownResponse(
   }
   if (links.length > 0) headers.link = links.join(', ')
   return new Response(markdown, { status: 200, headers })
+}
+
+function stripWeakPrefix(tag: string): string {
+  return tag.startsWith('W/') ? tag.slice(2) : tag
+}
+
+/**
+ * RFC 9110 §13.1.2 weak entity-tag comparison for `If-None-Match`.
+ * Supports `*`, comma-separated ETag lists, and weak/strong equivalence
+ * (`W/"abc"` matches `"abc"`). Linear-time, zero regex backtracking.
+ */
+export function matchesIfNoneMatch(ifNoneMatch: string | null, etag: string): boolean {
+  if (ifNoneMatch === null) return false
+  const trimmed = ifNoneMatch.trim()
+  if (trimmed === '') return false
+  if (trimmed === '*') return true
+
+  const target = stripWeakPrefix(etag.trim())
+  if (!target.startsWith('"') || !target.endsWith('"')) return false
+
+  let i = 0
+  while (i < trimmed.length) {
+    while (
+      i < trimmed.length &&
+      (trimmed[i] === ',' || trimmed[i] === ' ' || trimmed[i] === '\t')
+    ) {
+      i += 1
+    }
+    if (i >= trimmed.length) break
+    const start = i
+    if (trimmed.startsWith('W/', i)) i += 2
+    if (trimmed[i] === '"') {
+      i += 1
+      while (i < trimmed.length && trimmed[i] !== '"') {
+        if (trimmed[i] === '\\' && i + 1 < trimmed.length) i += 2
+        else i += 1
+      }
+      if (i < trimmed.length && trimmed[i] === '"') i += 1
+      if (stripWeakPrefix(trimmed.slice(start, i)) === target) return true
+    } else {
+      while (i < trimmed.length && trimmed[i] !== ',') i += 1
+      if (trimmed.slice(start, i).trim() === '*') return true
+    }
+  }
+  return false
+}
+
+const NOT_MODIFIED_HEADERS = [
+  'etag',
+  'vary',
+  'cache-control',
+  'link',
+  'x-rebilder-path',
+  'x-rebilder-profile',
+  'x-rebilder-profile-id',
+  'x-rebilder-profile-version',
+  'x-robots-tag',
+] as const
+
+/**
+ * Finalize a `200` gateway markdown response for `GET`/`HEAD` requests:
+ * - Returns `304 Not Modified` with an empty body when `If-None-Match` matches
+ *   the response's `ETag` (RFC 9110 §13.1.2).
+ * - Returns `200 OK` with an empty body and identical headers for `HEAD`
+ *   requests (RFC 9110 §9.3.2).
+ * Leaves non-markdown responses and non-200 statuses untouched.
+ */
+export function applyConditionalMarkdown(req: Request, response: Response): Response {
+  if (response.status !== 200 || response.headers.get('x-rebilder-path') !== 'markdown') {
+    return response
+  }
+  const method = req.method.toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD') return response
+
+  const etag = response.headers.get('etag')
+  if (etag !== null && matchesIfNoneMatch(req.headers.get('if-none-match'), etag)) {
+    void response.body?.cancel().catch(() => {})
+    const headers = new Headers()
+    for (const name of NOT_MODIFIED_HEADERS) {
+      const value = response.headers.get(name)
+      if (value !== null) headers.set(name, value)
+    }
+    return new Response(null, { status: 304, headers })
+  }
+
+  if (method === 'HEAD') {
+    void response.body?.cancel().catch(() => {})
+    return new Response(null, { status: 200, headers: new Headers(response.headers) })
+  }
+
+  return response
 }

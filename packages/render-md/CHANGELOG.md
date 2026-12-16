@@ -2,6 +2,11 @@
 
 Notable changes to `@rebilder/render-md`. Dates are the day each version reached npm.
 
+## 0.7.0 (2026-12-16)
+
+- Add `ShippingSource.countryCodes` (uppercase two-letter ISO country codes) and export `isShippingCountryList`, rendering a `Delivery countries` fact line in `renderProductMarkdown` when supplied.
+- Emit an unambiguous variant `identifier` on schema.org `Offer` entries in `renderProductJsonLd` when a variant lacks a unique `sku`, so cart selection can address that variant directly.
+
 ## 0.6.0 (2026-12-10)
 
 - `renderServiceJsonLd` renders a service document as a schema.org `Service`, with `offers` when it has a price and `hoursAvailable` from its hours. `renderLocalBusinessJsonLd` renders a `LocalBusiness` with weekly hours and dated closures and special hours, and `renderOpeningHoursJsonLd` returns those `OpeningHoursSpecification` entries on their own.

@@ -9,6 +9,7 @@ export interface Env {
   REBILDER_DOMAIN?: string
   REBILDER_API_KEY?: string
   REBILDER_ASK_PATH?: string
+  REBILDER_MCP?: string
   REBILDER_STORE_ID?: string
   REBILDER_REPORT_VISITS?: string
 }
@@ -69,8 +70,16 @@ export default {
     const key = !local && env.REBILDER_API_KEY?.trim()
     const path = env.REBILDER_ASK_PATH?.trim() || '/ask'
     const connected = key && (path === '/ask' || path === '/ask-this-site')
-    const questionRoute = connected && (url.pathname === path || url.pathname === '/ask')
+    const questionRoute = connected && url.pathname === path
+    const mcp = Boolean(connected && env.REBILDER_MCP === 'true')
+    // Reserve this address only after a site owner has chosen it. Existing
+    // MCP servers, signed URLs and unrelated HTTP methods stay at the origin.
+    const mcpPath = url.pathname === '/mcp' || url.pathname === '/mcp/'
+    if (mcpPath && (!mcp || url.search || !['GET', 'POST', 'DELETE'].includes(req.method))) {
+      return fetch(req)
+    }
     if (
+      !mcpPath &&
       !questionRoute &&
       ((req.method !== 'GET' && req.method !== 'HEAD') ||
         !publicPage(url) ||
@@ -92,6 +101,7 @@ export default {
         ? {
             ask: questionHook(url.hostname, key),
             askPath: path,
+            mcp,
             llmsTxt: true,
           }
         : {}),

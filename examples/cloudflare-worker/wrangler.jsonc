@@ -15,6 +15,8 @@
     // "REBILDER_DOMAIN": "www.example.com",
     // Use "/ask-this-site" if your website already has an /ask page.
     "REBILDER_ASK_PATH": "/ask",
+    // Turn this on only if /mcp is free and you want the site MCP server.
+    "REBILDER_MCP": "false",
     // To report assistant visits, use the site ID from your Rebilder Console.
     // "REBILDER_STORE_ID": "",
     "REBILDER_REPORT_VISITS": "false"

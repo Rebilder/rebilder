@@ -61,6 +61,7 @@ Sending events never breaks serving:
 
 - `emit()` never throws, and `flush()` and `close()` never reject. Failures go to `onError` and the batch is dropped.
 - Network errors and 5xx responses get one retry after 500 ms. A 4xx drops the batch at once.
+- Each request carries at most 500 events and 256 KiB of UTF-8 JSON. The sink reports and skips an event that cannot be encoded or fit on its own. Other events keep their order.
 - The queue holds at most 1,000 events. Beyond that the oldest is dropped.
 
 ## Console sink
@@ -120,7 +121,7 @@ Content-Type: application/json
 | `missing_capability`        | The requested capability when the adapter explicitly reports it unavailable |
 | `action_status`             | An explicit action result: `requested`, `offered`, `succeeded`, `failed` or `unsupported` |
 
-`scrubQueryText` drops the whole query when it contains an `@`, a run of seven or more digits, a token-like fragment, a URL, or more than 200 characters. It never partially redacts. `buildAskIntentSignals` populates the ask keys above using `scrubQueryText` and records only bounded public-safe demand fields.
+`scrubQueryText` drops the whole query when it contains an `@`, a run of seven or more digits, a token-like fragment, a URL, or more than 200 characters. It also drops recognized personal requests for booking, order and payment records so they cannot create demand for a new purchase. Published instructions and ordinary service questions remain eligible. It never partially redacts. `buildAskIntentSignals` populates the ask keys above using `scrubQueryText` and records only bounded public-safe demand fields.
 
 ## Commercial demand
 
@@ -140,7 +141,7 @@ Content-Type: application/json
 
 ## Page-view events
 
-`ClientEventV0` is the wire type of the Rebilder Tag page-view beacon: `{ store, path, ref?, wd? }`. `path` never includes a query string, and `ref` is present only for a cross-origin referrer. The stored page view excludes cookies, visitor or session IDs, IP addresses and User-Agent strings.
+`ClientEventV0` is the wire type of the Rebilder Tag page-view beacon: `{ store, path, ref?, wd? }`. `path` never includes a query string, and `ref` contains only the HTTP or HTTPS origin of an external referral, such as `https://chatgpt.com`. The stored page view excludes cookies, visitor or session IDs, IP addresses and User-Agent strings.
 
 ## Versioning
 
